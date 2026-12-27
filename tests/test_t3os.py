@@ -544,6 +544,13 @@ class HardwareTests(unittest.TestCase):
             with self.subTest(expected), mock.patch.object(t3os, "first_line", lambda path, files=files: files.get(path, "")):
                 self.assertEqual(t3os.hardware(), expected)
 
+    def test_an_arm_processor_has_its_name(self):
+        text = "Architecture: aarch64\nVendor ID: ARM\n  Model name:    Cortex-A55\n  Model name:    Cortex-A76\nBIOS Model name: x\n"
+        done = t3os.subprocess.CompletedProcess([], 0, text)
+        with mock.patch.object(t3os, "first_line", lambda *_: ""), mock.patch.object(t3os.shutil, "which", lambda _: "lscpu"), \
+                mock.patch.object(t3os.subprocess, "run", return_value=done):
+            self.assertEqual(t3os.processor(), "Cortex-A55 + Cortex-A76")
+
 
 if __name__ == "__main__":
     unittest.main()

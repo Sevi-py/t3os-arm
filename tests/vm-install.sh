@@ -297,8 +297,9 @@ box 'test -z "${DISPLAY:-}"; timeout '$((10 * slow))' import sqlite3, os 2>/dev/
 echo "== doctor"
 # These fail on a healthy box in this test: ext4 has no rollback, there is no
 # Tailscale key, and stick/desktop.sh has not run. Any other FAIL is a real one.
+check_doctor() {
 "$root/bin/t3os-doctor" --json t3os-vm >"$work/doctor.json" || true
-python3 - "$work/doctor.json" <<'PY' || fail "the doctor found a problem"
+python3 - "$work/doctor.json" <<'PY' || return 1
 import json, sys
 expected = {"sandbox.snapshots", "boot.tailscale", "screen.desktop-mcp"}
 required = {"boot.kernel", "sandbox.firewall", "screen.display", "screen.browser", "limits.disk", "limits.reflink"}
@@ -314,7 +315,7 @@ sys.exit(bad)
 PY
 # Agents run the doctor on the PC itself, so it must find the same there.
 box 't3os doctor --json' >"$work/doctor-local.json" || true
-python3 - "$slow" "$work/doctor.json" "$work/doctor-local.json" <<'PY' || fail "the doctor says something else on the PC itself"
+python3 - "$slow" "$work/doctor.json" "$work/doctor-local.json" <<'PY' || return 1
 import json, sys
 ssh, local = ({name: check["status"] for name, check in json.load(open(path))[0]["checks"].items()} for path in sys.argv[2:])
 different = [f"{name}: {ssh.get(name)} over SSH, {local.get(name)} on the PC" for name in ssh if ssh[name] != local.get(name)]
@@ -322,6 +323,13 @@ print("\n".join(different) or f"the same {len(local)} checks on the PC itself")
 # On an emulated processor, a check can run out of time in one of the two. A FAIL still counts.
 sys.exit(any(sys.argv[1] == "1" or "FAIL" in (ssh[name], local.get(name)) for name in ssh if ssh[name] != local.get(name)))
 PY
+}
+# On an emulated processor, a check can run out of time.
+tries=$((slow == 1 ? 1 : 4))
+until check_doctor; do
+  ((tries -= 1)) || { fail "the doctor found a problem, or says something else on the PC itself"; break; }
+  sleep 30
+done
 
 echo "== t3os command"
 box 't3os info && t3os update --notice && test -s ~/.cache/t3os/notice.json' || fail "t3os info or the notice does not work"

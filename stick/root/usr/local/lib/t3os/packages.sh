@@ -18,8 +18,12 @@ base_packages=(git gh git-lfs curl wget jq ripgrep fd-find tmux btop
 # and drivers such as the MT7902 Wi-Fi get updates. Image only: the
 # linux-generic metapackage wants 26.10 headers, which the pin keeps out.
 kernel_package=linux-image-generic-hwe-26.04-edge
-# A Raspberry Pi starts only with Ubuntu's kernel for it, which its image has.
-! dpkg-query -W linux-image-raspi &>/dev/null || kernel_package=linux-image-raspi
+# A Raspberry Pi starts only with Ubuntu's kernel for it, which its image has. Its image does not
+# have the tools of the kernel, such as perf.
+if dpkg-query -W linux-image-raspi &>/dev/null; then
+  kernel_package=linux-image-raspi
+  base_packages+=(linux-tools-raspi)
+fi
 
 # The agent screen.
 screen_packages=(tigervnc-standalone-server tigervnc-tools tigervnc-viewer openbox tint2 feh xterm

@@ -28,6 +28,7 @@ import os
 import pwd
 import re
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -218,6 +219,15 @@ def first_line(path: str, pattern: str = "(.*)") -> str:
     return " ".join(match.group(1).split()) if match else ""
 
 
+def processor() -> str:
+    name = first_line("/proc/cpuinfo", r"^model name\s*:(.*)$")
+    if not name and shutil.which("lscpu"):  # ARM processors have only a number there
+        text = subprocess.run(["lscpu"], env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True).stdout
+        # Boards such as the ROCK 5B have two kinds of cores.
+        name = " + ".join(re.findall(r"^\s*Model name:\s*(\S.*)$", text, re.M))
+    return name or "unknown processor"
+
+
 def hardware() -> str:
     """Brand and model, such as `GMKtec NucBox K8 Plus`. Nothing that is unique to one PC."""
     board = first_line("/proc/device-tree/model")  # ARM boards, such as `Raspberry Pi 5 Model B Rev 1.0`
@@ -274,9 +284,8 @@ def info(_: argparse.Namespace) -> None:
         print("Waits since the last update: " + "; ".join(map(str, pending)))
     if broken:
         print(f"{broken} lines in {HISTORY} are not readable and were skipped.")
-    cpu = first_line("/proc/cpuinfo", r"^model name\s*:(.*)$")
     memory = int(first_line("/proc/meminfo", r"^MemTotal:\s*(\d+)") or 0) / 1e6
-    print(f"PC: {hardware()}, {cpu}, {os.cpu_count()} threads, {memory:.0f} GB RAM, Linux {os.uname().release}")
+    print(f"PC: {hardware()}, {processor()}, {os.cpu_count()} threads, {memory:.0f} GB RAM, Linux {os.uname().release}")
     drafts = [d for d in read_drafts() if not d.get("sent")]
     if drafts:
         print(f"Feedback drafts that wait for a yes or no from your user: {len(drafts)}. See: t3os feedback list")
