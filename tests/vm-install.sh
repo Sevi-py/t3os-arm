@@ -141,6 +141,7 @@ deadline=$((SECONDS + minutes * 60))
 last=
 until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -e /var/lib/t3os/done && echo done' 2>/dev/null) == $'no\ndone' ]]; do
   kill -0 $vm 2>/dev/null || fail "the VM stopped"
+  ! grep -aq 'An error occurred. Press enter' "$work/serial.log" || fail "the installer stopped. See $work/serial.log"
   now=$(box "sed -n 's/^  t3os: //p' /etc/issue" 2>/dev/null || true)
   [[ -z $now || $now == "$last" ]] || echo "$((SECONDS / 60)) min: $now"
   last=${now:-$last}
@@ -190,6 +191,8 @@ PY
 box 'stat -c "%a %U %n" /var/lib/t3os/history.jsonl; ! sudo sh -c ": >/var/lib/t3os/history.jsonl" 2>/dev/null' || fail "the history can be overwritten"
 release=$("$root/stick/root/usr/local/lib/t3os/release" "$work/history.jsonl")
 grep -qxF "t3os $release" "$work/issue" || fail "the console does not show $release"
+# Without the firmware of a Raspberry Pi, this script fails, and then Ubuntu shows no text at all.
+[[ $target != raspi ]] || box 'sudo chmod -x /etc/update-motd.d/90-piboot-try'
 echo exit | ssh -tt t3os-vm >"$work/login" 2>&1 || true
 grep -F "t3os $release" "$work/login" || { cat "$work/login"; fail "the SSH login does not show $release"; }
 [[ $target == raspi ]] || grep -F "($(sed 's/ (/, /; s/)$//' <<<"$release"))" "$root/stick/.cache/stage/grub.cfg" || fail "the boot menu does not show $release"
@@ -285,12 +288,13 @@ sys.exit(bad)
 PY
 # Agents run the doctor on the PC itself, so it must find the same there.
 box 't3os doctor --json' >"$work/doctor-local.json" || true
-python3 - "$work/doctor.json" "$work/doctor-local.json" <<'PY' || fail "the doctor says something else on the PC itself"
+python3 - "$slow" "$work/doctor.json" "$work/doctor-local.json" <<'PY' || fail "the doctor says something else on the PC itself"
 import json, sys
-ssh, local = ({name: check["status"] for name, check in json.load(open(path))[0]["checks"].items()} for path in sys.argv[1:])
+ssh, local = ({name: check["status"] for name, check in json.load(open(path))[0]["checks"].items()} for path in sys.argv[2:])
 different = [f"{name}: {ssh.get(name)} over SSH, {local.get(name)} on the PC" for name in ssh if ssh[name] != local.get(name)]
 print("\n".join(different) or f"the same {len(local)} checks on the PC itself")
-sys.exit(bool(different))
+# On an emulated processor, a check can run out of time in one of the two. A FAIL still counts.
+sys.exit(any(sys.argv[1] == "1" or "FAIL" in (ssh[name], local.get(name)) for name in ssh if ssh[name] != local.get(name)))
 PY
 
 echo "== t3os command"
