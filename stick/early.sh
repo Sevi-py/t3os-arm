@@ -14,6 +14,9 @@ stop() { # <code> <title> <what is wrong> [<what to do>]...
   [ $# -eq 0 ] || printf '%s\n' "$@" | sed 's/^/t3os: /' >&2
   exit 1
 }
+# Boards with a Rockchip processor can keep their firmware (U-Boot or UEFI) on the same disk,
+# 32 KiB from its start. Nothing else shows it, and without it such a board does not start.
+firmware() { case $(dd if="/dev/$1" bs=1 skip=32768 count=4 2>/dev/null | tr -d '\0') in RKNS | RKSS) echo rockchip ;; esac; }
 describe() { echo "/dev/$1 ($(lsblk -dno SIZE,MODEL "/dev/$1" | awk '{ $1 = $1; print }'))"; }
 
 draw step 1
@@ -62,6 +65,7 @@ if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
   for disk in $names; do
     children=$(lsblk -nro NAME "/dev/$disk")
     signatures=$(wipefs --no-act --noheadings --output TYPE "/dev/$disk") || signatures=unreadable
+    signatures=$signatures$(firmware "$disk")
     [ "$children" != "$disk" ] || [ -n "$signatures" ] || continue
     [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "THIS PC HAS SEVERAL DISKS, AND ONE HAS DATA ON IT"
     stop DISK-NOT-EMPTY "THIS PC ALREADY HAS DATA ON ITS DISK" "$(describe "$disk") is not empty." \

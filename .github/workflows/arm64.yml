@@ -1,0 +1,113 @@
+# What a computer with an ARM processor gets, on GitHub's own ARM runners. They have no KVM, so
+# this cannot install t3os in a virtual machine. For that, run tests/vm-install.sh on a Mac with
+# Apple silicon, or on an ARM computer with Linux.
+name: ARM test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, arm64]
+    paths: ["stick/**", ".github/workflows/arm64.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: arm64-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  layer:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # layer.sh also checks that Ubuntu's installer can use the layer without a network.
+      - name: Build the package layer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends xorriso squashfs-tools
+          stick/layer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t3os-packages-arm64
+          path: stick/.cache/t3os-packages-arm64.*
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 7
+
+  # The package steps of first boot in Ubuntu 26.04, and then each program once.
+  tools:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+          docker run -d --name box --privileged --shm-size=1g -v "$PWD:/src:ro" ubuntu:26.04 sleep infinity
+          docker exec -i box bash -euxo pipefail -s <<'EOS'
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -q update
+          apt-get install -yq ca-certificates curl sudo xz-utils openbox >/dev/null
+          cp -R /src/stick/root/. /
+          mkdir -p /etc/t3os && echo T3OS_USER=tester >/etc/t3os/settings
+          useradd -m -s /bin/bash tester
+          . /usr/local/lib/t3os/packages.sh
+          add_github_source
+          apt-get -q update
+          apt-get install -yq "${base_packages[@]}" >/dev/null
+          # The kernel that apt picks for an ARM computer.
+          apt-get install -s "$kernel_package" | grep '^Inst linux-image'
+          ln -sf /usr/bin/fdfind /usr/local/bin/fd
+          bash /usr/local/sbin/t3os-desktop-setup >/dev/null
+          curl -fsSL https://tailscale.com/install.sh | sh >/dev/null
+          EOS
+      - name: Install what each user gets
+        run: |
+          docker exec -i -u tester -w /home/tester -e HOME=/home/tester -e SHELL=/bin/bash box bash -uxo pipefail -s <<'EOS'
+          curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh | bash -s latest || exit
+          curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh || exit
+          curl -fsSL https://vite.plus | bash || exit
+          curl -fsSL https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh || exit
+          # Not the versions of Ubuntu, so that each download for ARM runs once.
+          mkdir -p ~/.local/bin
+          bash /src/stick/install-linux-user.sh
+          EOS
+      - name: Each program starts
+        run: |
+          docker exec -i box bash -euo pipefail -c 'cat >/usr/local/bin/check-tools && chmod 755 /usr/local/bin/check-tools' <<'EOS'
+          #!/bin/bash
+          # Runs each program, with "$@" in front of it.
+          export PATH="$HOME/.local/bin:$HOME/.local/share/vite-plus/bin:$HOME/.local/share/pnpm/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.vite-plus/bin:$PATH"
+          bad=0
+          try() {
+            local name=$1 file out; shift
+            file=$(readlink -f "$(command -v "$name")")
+            if out=$(timeout 120 "${wrap[@]}" "$file" "$@" 2>&1 </dev/null); then echo "ok   $name: $(head -n 1 <<<"$out")"
+            else echo "FAIL $name ($?): $(tail -n 2 <<<"$out")"; bad=1; fi
+          }
+          wrap=("$@")
+          for tool in claude codex delta lazygit just tokei uv bun fnm opencode; do try "$tool" --version; done
+          try node --version
+          exit $bad
+          EOS
+          docker exec -u tester -w /home/tester -e HOME=/home/tester box check-tools
+      - name: Chrome and Playwright's Chromium draw a page in their own sandbox
+        run: |
+          docker exec -i -u tester -w /home/tester -e HOME=/home/tester box bash -euxo pipefail -s <<'EOS'
+          file /opt/google/chrome/chrome | grep aarch64
+          google-chrome --version
+          for browser in /usr/bin/google-chrome-stable $(ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome); do
+            "$browser" --headless --user-data-dir="$(mktemp -d)" --screenshot="$PWD/page.png" --window-size=400,300 'data:text/html,<h1>ARM</h1>'
+            identify page.png && rm page.png
+          done
+          EOS
+      # The Raspberry Pi 4 has a Cortex-A72, without the newer instructions of the runner.
+      - name: Each program starts on the processor of a Raspberry Pi 4
+        run: |
+          docker exec box sh -c 'apt-get install -yq qemu-user >/dev/null'
+          docker exec -u tester -w /home/tester -e HOME=/home/tester box check-tools qemu-aarch64 -cpu cortex-a72
+      - name: Runner
+        if: always()
+        run: ls -l /dev/kvm; nproc; free -g; lscpu | head -20

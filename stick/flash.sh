@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Writes the t3os ISO to a USB disk and checks every byte. Erases the whole
 # disk. It refuses any disk that is not external USB, and it asks before it
-# erases. A USB backup disk is also an external USB disk, so read the question.
+# erases. The image for a Raspberry Pi can also go to an SD card. A USB backup disk is also an external USB disk, so read the question.
 #   stick/flash.sh disk14     macOS (a whole disk from `diskutil list external`)
-#   stick/flash.sh sdb        Linux (a whole disk from `lsblk`)
+#   stick/flash.sh sdb        Linux (a whole disk from `lsblk`), or mmcblk0 for an SD card
 #   stick/flash.sh sdb 'SanDisk Ultra 28.6G'
 #                             no question, but the disk must still be that one.
 #                             For an agent, after the user said yes to that disk.
@@ -15,6 +15,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 isos=("$here"/.cache/t3os-*.iso) # build.sh keeps only the newest
+[[ -e ${isos[0]} ]] || isos=("$here"/.cache/t3os-*.img)
 iso=${ISO:-${isos[0]}}
 status=$here/.cache/flash.status
 disk=${1:?usage: flash.sh diskN (macOS) or sdX (Linux)}
@@ -42,6 +43,8 @@ confirm() { # <model and size>
 }
 fits() { # <bytes on the disk>
   [[ -z $1 ]] || (($1 >= size)) || fail "$disk is too small for the installer. Use a drive of 8 GB or more. Nothing was written"
+  # The Raspberry Pi keeps running from this disk.
+  [[ -z $1 || $iso != *.img ]] || (($1 >= 30000000000)) || fail "$disk is too small for t3os. Use a disk or card of 32 GB or more. Nothing was written"
 }
 broken="write or check stopped. See the error above, and try another USB port or another drive"
 
@@ -83,8 +86,11 @@ identity() {
 if [[ $(uname -s) == Darwin ]]; then
   [[ $disk =~ ^disk[0-9]+$ ]] || fail "give a whole disk like disk14"
   info=$(diskutil info "$disk")
-  grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not external"
-  grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not USB"
+  # The card reader of a Mac is an internal device.
+  if [[ $iso != *.img ]] || ! grep -Eq 'Protocol: +Secure Digital' <<<"$info"; then
+    grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not external"
+    grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not USB"
+  fi
   before=$(identity)
   diskutil list "$disk"
   size=$(stat -f %z "$iso")
@@ -103,11 +109,16 @@ if [[ $(uname -s) == Darwin ]]; then
     dd if="$1" bs=4m status=progress | cmp -n "$3" - "/dev/$2"' bash "$iso" "$disk" "$size" 2>&1 | progress "$size" || fail "$broken"
   diskutil eject "/dev/$disk" || true # the drive is already written and checked
 else
-  [[ $disk =~ ^[a-z]+$ && -b /dev/$disk ]] || fail "give a whole disk like sdb"
+  [[ $disk =~ ^([a-z]+|mmcblk[0-9]+)$ && -b /dev/$disk ]] || fail "give a whole disk like sdb"
   dev=/dev/$disk
   before=$(identity)
-  read -r tran kind _ <<<"$before"
-  [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB disk"
+  if [[ $disk == mmcblk* ]]; then
+    # Not eMMC, which is the internal disk of some computers.
+    [[ $iso == *.img && $(cat "/sys/block/$disk/device/type") == SD ]] || fail "$dev is not a USB disk"
+  else
+    read -r tran kind _ <<<"$before"
+    [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB disk"
+  fi
   lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS "$dev"
   size=$(stat -c %s "$iso")
   fits "$(lsblk -bdno SIZE "$dev")"

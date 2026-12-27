@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the t3os installer ISO from the Ubuntu 26.04 server ISO.
+# Builds the t3os installer ISO from the Ubuntu 26.04 server ISO. For a Raspberry Pi, it
+# builds an image that is the finished system disk, from Ubuntu's own image.
 #
 #   T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh     build the ISO
 #   stick/build.sh fetch                                    only download what it needs: the
@@ -8,6 +9,10 @@
 # The settings are environment variables. T3OS_CONFIG names a file of them
 # (KEY=value lines, quotes and comments allowed). No shell expansion.
 # Environment variables already set win over the file.
+#   T3OS_TARGET                   amd64 (default): PCs with an Intel or AMD processor
+#                                 arm64: computers and boards with a 64-bit ARM processor and
+#                                 UEFI, also from U-Boot, such as the ROCK 5B
+#                                 raspi: Raspberry Pi 4 and 5
 #   GITHUB_USER or SSH_KEYS_FILE  who may SSH in: the keys on github.com/<user>,
 #                                 or an authorized_keys file. One is required.
 #   T3OS_USER                     login name on the box (default: this user)
@@ -36,17 +41,20 @@
 #                                 release downloads its own. A file name uses that file instead,
 #                                 and `none` builds without one.
 #
-# Output: stick/.cache/t3os-<version>-<commit>.iso. It holds the Wi-Fi password,
+# Output: stick/.cache/t3os-<version>-<commit>.iso, with -arm64 in the name for ARM, or
+# t3os-<version>-<commit>-raspi.img. It holds the Wi-Fi password,
 # the Tailscale key, and the SSH host key, so keep the stick private. .cache/ stays
 # out of git.
 # EXTRA_CMDLINE adds kernel flags, for example console=ttyS0 for a VM test.
-# Needs xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
+# Needs xorriso, curl, ssh-keygen, and python3. For a Raspberry Pi, mtools and not xorriso.
+# Works on macOS and Linux.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cache=$here/.cache
 iso_name=ubuntu-26.04-live-server-amd64.iso
 iso_sha256=dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9
-base=${BASE_ISO:-$cache/$iso_name}
+iso_url=https://releases.ubuntu.com/26.04
+layer_name=t3os-packages.squashfs
 stage=$cache/stage
 fail() { echo "build: $*" >&2; exit 1; }
 
@@ -64,12 +72,11 @@ elif prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $pref
   commit=$(git -C "$root" rev-parse HEAD)
   changes=$(git -C "$root" status --porcelain -- stick bin docs README.md UPDATING.md VERSION)
 else
-  fail "cannot tell which commit $root is. Use a release (https://github.com/pingdotgg/t3os/releases) or a Git clone"
+  fail "cannot tell which commit $root is. Use a release (https://github.com/Sevi-py/t3os/releases) or a Git clone"
 fi
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=t3os-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
-out=${OUT_ISO:-$cache/$name.iso}
 
 # check_sha 256|512 reads "<hash>  <file>". The coreutils tools are about 4 times faster than
 # shasum, and Fedora has no shasum. The sha256sum of macOS does not know --quiet.
@@ -106,39 +113,41 @@ fetch_iso() {
   [[ -n ${BASE_ISO:-} ]] && return
   # Name every missing tool now, not after a 3 GB download.
   local tool missing=
-  for tool in curl python3 ssh-keygen xorriso; do
+  for tool in curl python3 ssh-keygen "$image_tool"; do
     command -v "$tool" >/dev/null || missing+=" $tool"
   done
   [[ -z $missing ]] || fail "install these first:$missing
-  macOS: brew install xorriso        Debian, Ubuntu, WSL: sudo apt install curl xorriso
-  Fedora: sudo dnf install xorriso   Arch: sudo pacman -S libisoburn"
+  macOS: brew install $image_package        Debian, Ubuntu, WSL: sudo apt install curl $image_package
+  Fedora: sudo dnf install $image_package   Arch: sudo pacman -S ${image_package/xorriso/libisoburn}"
   mkdir -p "$cache"
   if [[ -s $base ]] && echo "$iso_sha256  $base" | check_sha 256 2>/dev/null; then return; fi
-  local url=https://releases.ubuntu.com/26.04
+  local url=$iso_url
   curl -fsSI -o /dev/null "$url/$iso_name" 2>/dev/null || url=https://old-releases.ubuntu.com/releases/26.04
-  echo "build: downloading $iso_name (about 3 GB)"
+  echo "build: downloading $iso_name ($iso_size)"
   download "$url/$iso_name" "$base" "$iso_sha256" || fail "could not download $iso_name; run again to continue"
 }
 
-# Sets $layer to the package layer, or to nothing. Only a release has layer.sha256. A layer fits
-# one Ubuntu ISO, so it is not for another BASE_ISO. The layer only saves time, so the build
+# Sets $layer to the package layer, or to nothing. Only a release has the .sha256 file. A layer
+# fits one Ubuntu ISO, so it is not for another BASE_ISO, and not for the image of a Pi. The layer only saves time, so the build
 # goes on when the download fails. A wrong file stops it.
 layer=
 resolve() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 fetch_layer() {
-  local hash file=$cache/t3os-packages.squashfs
+  local hash file=$cache/$layer_name hash_file=$here/${layer_name/t3os-packages/layer}
+  hash_file=${hash_file%.squashfs}.sha256
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
+    [[ $target != raspi ]] || fail "T3OS_LAYER: the image for a Raspberry Pi cannot have a package layer"
     [[ -f $T3OS_LAYER && -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
     layer=$(resolve "$T3OS_LAYER")
     return
   fi
-  [[ -s $here/layer.sha256 && -z ${BASE_ISO:-} ]] || return 0
-  read -r hash _ <"$here/layer.sha256" || true # it fails on a file without a final newline
-  [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $here/layer.sha256"
+  [[ -s $hash_file && -z ${BASE_ISO:-} && $target != raspi ]] || return 0
+  read -r hash _ <"$hash_file" || true # it fails on a file without a final newline
+  [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $hash_file"
   if [[ ! -s $file ]] || ! echo "$hash  $file" | check_sha 256 >/dev/null 2>&1; then
     echo "build: downloading the package layer (about 1.2 GB)"
-    download "https://github.com/pingdotgg/t3os/releases/download/v$version/t3os-packages.squashfs" "$file" "$hash" || {
+    download "https://github.com/Sevi-py/t3os/releases/download/v$version/$layer_name" "$file" "$hash" || {
       echo "build: WARNING: could not download the package layer. The installer works without it, but the PC then downloads all packages at its first start. Run this again to try again" >&2
       return 0
     }
@@ -153,7 +162,7 @@ allowed = {
     "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
-    "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
+    "TS_TAGS", "T3OS_HOME", "T3OS_TARGET", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
 }
 with open(sys.argv[1]) as f:
     for line_no, line in enumerate(f, 1):
@@ -180,7 +189,25 @@ PY
     [[ -z $setting ]] || declare "$setting"
   done <<<"$config"
 fi
-# After the settings, because T3OS_LAYER can be one of them.
+# After the settings, because T3OS_TARGET and T3OS_LAYER can be among them.
+target=${T3OS_TARGET:-amd64}
+arch=$target image_tool=xorriso image_package=xorriso iso_size="about 3 GB" suffix=.iso
+case $target in
+  amd64) ;;
+  arm64)
+    iso_name=ubuntu-26.04-live-server-arm64.iso
+    iso_sha256=c9aa567e6560b2eddae3af03fc686002e35b6fee96f97fd5df3271e846439fdd
+    iso_url=https://cdimage.ubuntu.com/releases/26.04/release
+    layer_name=t3os-packages-arm64.squashfs suffix=-arm64.iso ;;
+  raspi)
+    iso_name=ubuntu-26.04.1-preinstalled-server-arm64+raspi.img.xz
+    iso_sha256=d59ef9c6e85b906995501f166d00726ab80b59be7b65cdeac0fa31b996053e13
+    iso_url=https://cdimage.ubuntu.com/releases/26.04/release
+    arch=arm64 image_tool=mcopy image_package=mtools iso_size="about 1.5 GB" suffix=-raspi.img ;;
+  *) fail "T3OS_TARGET must be amd64, arm64, or raspi" ;;
+esac
+base=${BASE_ISO:-$cache/$iso_name}
+out=${OUT_ISO:-$cache/$name$suffix}
 if [[ ${1:-} == fetch ]]; then
   fetch_iso
   fetch_layer
@@ -357,12 +384,13 @@ fi
 # MT7902 Wi-Fi. Canonical signs it, so Secure Boot works. late.sh installs it,
 # so a box whose only network is such a card still gets online at first boot.
 # The package layer has this kernel too, so then the stick needs no copy.
-# Keep this until 26.04's HWE-edge kernel reaches 7.3.
+# Keep this until 26.04's HWE-edge kernel reaches 7.3. A Raspberry Pi keeps the kernel of its
+# image, the only one that fits it.
 archive=https://archive.ubuntu.com/ubuntu
-# Package index for one suite and component, cached as $cache/<suite>-<component>-Packages.
+# Package index for one suite and component, cached as $cache/<suite>-<component>-<arch>-Packages.
 packages() {
-  index=$cache/$1-$2-Packages
-  curl -fsS "$archive/dists/$1/$2/binary-amd64/Packages.gz" | gzip -dc >"$index"
+  index=$cache/$1-$2-$arch-Packages
+  curl -fsS "$archive/dists/$1/$2/binary-$arch/Packages.gz" | gzip -dc >"$index"
 }
 field() { awk -v RS= -v p="$1" '$0 ~ "(^|\n)Package: " p "\n"' "$index" | sed -n "s/^$2: //p" | head -n 1; }
 # Downloads a package from the current index into the stick's debs/, checked against the index.
@@ -374,7 +402,7 @@ fetch() {
   echo "$(field "$1" SHA512)  $file" | check_sha 512
   cp "$file" "$stage/t3os/debs/"
 }
-if [[ -z $layer ]]; then
+if [[ -z $layer && $target != raspi ]]; then
   mkdir -p "$cache/debs" "$stage/t3os/debs"
   # From -updates: the release-day 7.3.0-9 panics when an MT7925 Wi-Fi card resets.
   packages stonking-updates main
@@ -387,6 +415,17 @@ if [[ -z $layer ]]; then
     fail "no kernel image or modules in linux-image-generic"
 fi
 
+# Keep one ISO, so flash.sh cannot write an old one. Each is 3 to 4 GB and has secrets.
+[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/t3os*.{iso,img} "$cache"/t3os*.{iso,img}.part
+rm -f "$out" "$out.part"
+
+if [[ $target == raspi ]]; then
+  umask 077
+  # It gets its name when it is complete, so flash.sh never writes half an image.
+  EXTRA_CMDLINE=${EXTRA_CMDLINE:-} python3 "$here/raspi.py" "$base" "$out.part" "$stage" "$user" "${T3OS_NAME:-$user}" "$zone" 3<<<"$hash" ||
+    { rm -f "$out.part"; fail "could not write the image. See the error above"; }
+  mv "$out.part" "$out"
+else
 # The menu starts the install by itself only when the internal disks are empty.
 title=${release/ (/, }
 python3 - "$here/grub.cfg" "${EXTRA_CMDLINE:-}" "${title%)}" >"$stage/grub.cfg" <<'PY'
@@ -416,15 +455,13 @@ else
   echo "build: no package layer: the PC downloads all packages at its first start"
 fi
 
-# Keep one ISO, so flash.sh cannot write an old one. Each is 3 to 4 GB and has secrets.
-[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/t3os*.iso "$cache"/t3os*.iso.part
-rm -f "$out" "$out.part"
 umask 077
 # It gets its name when it is complete, so flash.sh never writes half an ISO.
 xorriso -indev "$base" -outdev "$out.part" \
   "${maps[@]}" \
   -boot_image any replay || { rm -f "$out.part"; fail "could not write the ISO. See the error above"; }
 mv "$out.part" "$out"
+fi
 
 # What leaves this computer. The rest, such as the Codex login, is in the plan of
 # setup/PLAYBOOK.md.

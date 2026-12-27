@@ -41,7 +41,7 @@ USB_SSD = "sdd disk 2000000000000 0 usb"
 
 
 class DiskGuardTests(unittest.TestCase):
-    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK):
+    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK, start=b""):
         """The disk that early.sh gives to the installer, or its message when it stops."""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "autoinstall.yaml")
@@ -58,8 +58,10 @@ class DiskGuardTests(unittest.TestCase):
             for number, device in (("8:0", sda), ("8:1", sda / "sda1"), ("252:0", ventoy)):
                 Path(tmp, "dev/block", number).symlink_to(device)
             Path(tmp, "sda").symlink_to(sda)
+            Path(tmp, "disk.img").write_bytes(b"\0" * 32768 + start)
+            guard = GUARD.replace('if="/dev/$1"', f'if="{tmp}/disk.img"')
             result = subprocess.run(
-                ["sh", "-c", PROBES + GUARD], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
+                ["sh", "-c", PROBES + guard], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
                 env={"disks": "\n".join((stick, *disks)), "full": full, "layout": layout, "boot": boot,
                      "answers": str(config), "sys": tmp, "PATH": os.environ["PATH"]})
             before, after = (path.read_text() for path in (STICK / "autoinstall.yaml", config))
@@ -76,6 +78,12 @@ class DiskGuardTests(unittest.TestCase):
             for full in ("nvme0n1", "sdc"):  # also a disk that the install would not use
                 with self.subTest(layout=layout, full=full):
                     self.assertNotIn(self.install(NVME, HARD_DISK, full=full, layout=layout), ("nvme0n1", "sdc"))
+
+    def test_a_disk_with_the_firmware_of_the_board_is_not_empty(self):
+        for start in (b"RKNS", b"RKSS"):
+            self.assertIn("DISK-NOT-EMPTY", self.install(NVME, start=start))
+        self.assertEqual(self.install(NVME, start=b"\0" * 4), "nvme0n1")
+        self.assertEqual(self.install(NVME, start=b"RKNS", flag="t3os.erase"), "nvme0n1")
 
     def test_never_takes_the_drive_that_it_runs_from(self):
         # Not every stick says that it is USB. Here it is also the largest SSD.
@@ -325,6 +333,39 @@ make_swap
                 self.assertEqual(result.stdout, f"-y -n swap -L {size}g ubuntu-vg-1\n", result.stderr)
 
 
+    def test_an_image_without_a_volume_group_gets_one_behind_the_system(self):
+        script = r"""
+set -euo pipefail
+. "$1"
+vg=t3os
+vgs() { return 1; }
+lsblk() { echo "$parent"; }
+blockdev() { echo $((gib * 1073741824)); }
+sfdisk() { echo "sfdisk $* <$(cat)"; }
+partx() { echo "partx $*"; }
+udevadm() { :; }
+resize2fs() { echo "resize2fs $*"; }
+wipefs() { echo "wipefs $*"; }
+pvcreate() { echo "pvcreate $*"; }
+vgcreate() { echo "vgcreate $*"; }
+make_volume_group "/dev/$system"
+"""
+        text = (STICK / "root/usr/local/lib/t3os/storage.sh").read_text()
+        for disk, system, data, gib, size in (("mmcblk0", "mmcblk0p2", "mmcblk0p3", 119, 59), ("sda", "sda2", "sda3", 931, 100),
+                                              ("nvme0n1", "nvme0n1p2", "nvme0n1p3", 28, 14)):
+            with self.subTest(disk=disk), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, system).mkdir()
+                Path(tmp, system, "partition").write_text("2\n")
+                Path(tmp, "storage.sh").write_text(text.replace("/sys/class/block", tmp))
+                result = subprocess.run(["bash", "-c", script, "storage", Path(tmp, "storage.sh")], text=True, capture_output=True,
+                                        env={"parent": disk, "system": system, "gib": str(gib), "PATH": os.environ["PATH"]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                flags = "--no-reread --no-tell-kernel --force"
+                self.assertEqual(result.stdout.splitlines(), [
+                    f"sfdisk {flags} -N 2 /dev/{disk} <,{size}G", f"sfdisk {flags} --append /dev/{disk} <,,V", f"partx -u /dev/{disk}",
+                    f"resize2fs /dev/{system}", f"wipefs -a /dev/{data}", f"pvcreate -ff -y /dev/{data}", f"vgcreate t3os /dev/{data}"])
+
+
 class FirstBootTests(unittest.TestCase):
     def test_every_pc_gets_a_name(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
@@ -510,6 +551,30 @@ wait $two
 
 
 class DevToolsTests(unittest.TestCase):
+    def test_every_download_is_for_the_processor_of_the_pc(self):
+        stubs = {"uname": '[ "$1" = -s ] && echo Linux || echo "$cpu"', "tar": "exit 1", "npx": "exit 1", "bun": "exit 1",
+                 "head": "read -r line; echo $line",
+                 "curl": """for url; do :; done; echo "$url" >>"$HOME/urls"
+case $url in *releases/latest) echo https://github.com/x/y/releases/tag/v1.0 ;; *VERSION*) echo go1.0 ;; *download*) exit 22 ;; esac"""}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in stubs.items():
+                Path(tmp, name).write_text(f"#!/bin/sh\n{text}\n")
+                Path(tmp, name).chmod(0o755)
+            for name in ("bash", "sh", "cat", "chmod", "cp", "env", "install", "mkdir", "mktemp", "rm"):
+                Path(tmp, name).symlink_to(shutil.which(name))
+            urls = {}
+            for cpu in ("x86_64", "aarch64", "armv7l"):
+                Path(tmp, "urls").write_text("")
+                subprocess.run(["bash", str(STICK / "install-linux-user.sh")], capture_output=True, env={"HOME": tmp, "PATH": tmp, "cpu": cpu})
+                urls[cpu] = Path(tmp, "urls").read_text().split()
+        self.assertEqual(urls["armv7l"], [])
+        self.assertEqual(len(urls["x86_64"]), len(urls["aarch64"]))
+        amd, arm = (re.compile(pattern) for pattern in (r"x86_64|amd64|linux64|yt-dlp_linux$", r"aarch64|arm64"))
+        named = [bool(amd.search(url)) for url in urls["x86_64"]]
+        self.assertEqual(sum(named), 11, urls["x86_64"])
+        self.assertEqual([bool(arm.search(url)) for url in urls["aarch64"]], named)
+        self.assertEqual([url for url in urls["aarch64"] if amd.search(url)], [])
+
     def test_a_blocked_website_costs_only_its_own_tool(self):
         stubs = dict.fromkeys("git gh delta lazygit tig rg fd jq btop tmux ffmpeg cloc tokei just hyperfine go vp pnpm npx".split(), "") | {
             "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',

@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Correct a clock that is more than a minute wrong, then write the hardware clock.
+Many ARM boards have no hardware clock.
 
 t3os-firstboot runs this as root before the downloads. The time comes from the
 Date header of an HTTPS reply. A wrong clock makes good certificates look
@@ -9,6 +10,7 @@ So the network cannot fake the time without the private key of a real
 certificate for one of HOSTS.
 """
 import http.client
+import os
 import ssl
 import subprocess
 import sys
@@ -53,4 +55,5 @@ if __name__ == "__main__":
     if abs(error) > MAX_ERROR:
         time.clock_settime(time.CLOCK_REALTIME, time.time() - error)
         print(f"t3os: clock was {error:+.0f} s wrong, corrected from https://{host}")
-    subprocess.run(["hwclock", "--systohc", "--utc"], check=True)
+    if os.path.exists("/dev/rtc0"):
+        subprocess.run(["hwclock", "--systohc", "--utc"], check=True)

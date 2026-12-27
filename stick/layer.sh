@@ -12,19 +12,24 @@
 # packs only what changed. So a layer fits only the Ubuntu ISO that it was made with.
 #
 # Output, in stick/.cache/:
-#   t3os-packages.squashfs   the layer. It has no secrets, no host keys and nothing from this
+#   t3os-packages.squashfs   the layer, or t3os-packages-arm64.squashfs on an ARM computer. It has no secrets, no host keys and nothing from this
 #                            computer. Chrome, Claude Code, Codex and T3 Code are not in it:
 #                            first boot gets them from their makers
-#   t3os-packages.txt        the packages in it: package, version, source, source version
+#   t3os-packages.txt        (t3os-packages-arm64.txt) the packages in it: package, version, source, source version
 #
-# Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 15 GB of disk.
+# It is for the processor of the computer that runs this, because the packages run their own
+# scripts here. Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 15 GB of disk.
 # BASE_ISO names an Ubuntu ISO, instead of the one that build.sh downloads.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cache=$here/.cache
 work=$cache/layer
-layer=$cache/t3os-packages.squashfs
-manifest=$cache/t3os-packages.txt
+case $(uname -m) in
+  aarch64) arch=arm64 name=t3os-packages-arm64 ;;
+  *) arch=amd64 name=t3os-packages ;;
+esac
+layer=$cache/$name.squashfs
+manifest=$cache/$name.txt
 max_size=2147483648 # GitHub takes files of less than 2 GiB in a release
 fail() { echo "layer: $*" >&2; exit 1; }
 
@@ -33,8 +38,8 @@ if [[ ${1:-} != --as-root ]]; then
   for tool in mksquashfs unshare sudo; do
     command -v "$tool" >/dev/null || fail "install $tool first: sudo apt install squashfs-tools util-linux"
   done
-  T3OS_LAYER=none "$here/build.sh" fetch
-  iso=$(realpath "${BASE_ISO:-$cache/ubuntu-26.04-live-server-amd64.iso}")
+  T3OS_CONFIG='' T3OS_TARGET=$arch T3OS_LAYER=none "$here/build.sh" fetch
+  iso=$(realpath "${BASE_ISO:-$cache/ubuntu-26.04-live-server-$arch.iso}")
   rm -f "$layer" "$manifest"
   # The second half runs as root in its own namespaces. Its mounts exist only there and
   # end with it, so this `rm` can never delete files through a mount.
@@ -112,7 +117,8 @@ add_github_source
 # The installer has no network. For a PC with UEFI it takes GRUB from the ISO, because that
 # package cannot be installed next to the one for old BIOS PCs, which is here. So keep the
 # parts that both use at the version of the ISO. First boot updates them.
-grub=(grub-common grub2-common grub-pc grub-pc-bin)
+grub=(grub-common grub2-common)
+[[ $(dpkg --print-architecture) != amd64 ]] || grub+=(grub-pc grub-pc-bin)
 apt-mark hold "${grub[@]}"
 "${apt[@]}" full-upgrade
 # openssh-server and wpasupplicant are for the installer. It would take them from the ISO, and
@@ -198,11 +204,13 @@ find /etc/apt/sources.list.d -type f ! -name cdrom.sources -delete
 rm -rf /var/lib/apt/lists/*
 apt-get -qq update
 # It asks for these on every PC. They must be here already, or it takes old ones from the ISO.
-plan=$(apt-get -s install linux-generic openssh-server wpasupplicant grub-pc) || fail "the installer could not install its packages"
+arch=$(dpkg --print-architecture) installer=(linux-generic openssh-server wpasupplicant)
+[[ $arch != amd64 ]] || installer+=(grub-pc)
+plan=$(apt-get -s install "${installer[@]}") || fail "the installer could not install its packages"
 changes=$(grep -E '^(Inst|Remv)' <<<"$plan" || true)
 [[ -z $changes ]] || fail "the installer would change packages of the layer: $changes"
 # It asks for these on a PC with UEFI. Only the GRUB for old PCs may go away.
-uefi=(efibootmgr grub-efi-amd64 grub-efi-amd64-signed shim-signed)
+uefi=(efibootmgr "grub-efi-$arch" "grub-efi-$arch-signed" shim-signed)
 plan=$(apt-get -s install "${uefi[@]}") || fail "GRUB for UEFI from the ISO does not fit the layer"
 changes=$(grep '^Remv' <<<"$plan" | grep -vE '^Remv grub-(pc|gfxpayload-lists) ' || true)
 [[ -z $changes ]] || fail "GRUB for UEFI would remove packages: $changes"

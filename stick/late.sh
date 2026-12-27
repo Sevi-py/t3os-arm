@@ -2,11 +2,21 @@
 # Runs in the installer after the install, with the new system at /target.
 # Copies the t3os files in, adds Wi-Fi support from the ISO's package pool,
 # and writes the network config with this machine's real interface names.
+#
+#   late.sh raspi   on a Raspberry Pi, at the first start of its image. raspi.py packs this
+#                   folder into the image, and the system that runs is the new system.
 set -eux
 umask 022 # cp must keep the modes that build.sh set
-src=/cdrom/t3os
-sh "$src/screen.sh" step 3 || true
-t=/target
+if [ "${1:-}" = raspi ]; then
+  src=$(dirname "$(readlink -f "$0")") t=
+  in_target() { "$@"; }
+  screen() { :; }
+else
+  src=/cdrom/t3os t=/target
+  in_target() { curtin in-target -- "$@"; }
+  screen() { sh "$src/screen.sh" "$@" || true; }
+fi
+screen step 3
 
 . "$src/settings"
 user=$T3OS_USER
@@ -30,7 +40,7 @@ fi
 
 install -d -m 700 "$t/home/$user/.ssh"
 install -m 600 "$src/authorized_keys" "$t/home/$user/.ssh/authorized_keys"
-curtin in-target -- chown -R "$user:$user" "/home/$user/.ssh"
+in_target chown -R "$user:$user" "/home/$user/.ssh"
 
 # The build's SSH host key, the only one sshd offers (00-t3os.conf), so the
 # setup machine knows the box before it boots.
@@ -43,12 +53,12 @@ install -m 644 "$src/ssh_host_ed25519_key.pub" "$t/etc/ssh/ssh_host_ed25519_key.
 # build.sh. The box boots the newer kernel by default because it is the newest.
 if [ -d "$src/debs" ]; then
   mkdir -p "$t/var/cache/t3os"
-  cp /cdrom/pool/main/p/pcsc-lite/libpcsclite1_*_amd64.deb \
-    /cdrom/pool/main/w/wpa/wpasupplicant_*_amd64.deb "$src"/debs/*.deb "$t/var/cache/t3os/"
-  curtin in-target -- sh -c 'dpkg -i /var/cache/t3os/*.deb'
+  cp /cdrom/pool/main/p/pcsc-lite/libpcsclite1_*.deb \
+    /cdrom/pool/main/w/wpa/wpasupplicant_*.deb "$src"/debs/*.deb "$t/var/cache/t3os/"
+  in_target sh -c 'dpkg -i /var/cache/t3os/*.deb'
   # The kernel's own GRUB hook does not run in the installer, so the first boot
   # would still use the old kernel.
-  curtin in-target -- update-grub
+  in_target update-grub
 fi
 
 # Remove `console=tty9` from the installed system: Ubuntu copies boot flags over,
@@ -68,11 +78,21 @@ if [ -s "$src/wifi.yaml" ]; then
 fi
 chmod 600 "$t/etc/netplan/60-t3os.yaml"
 
-curtin in-target -- systemctl enable t3os-firstboot.service t3os-wifi.service hw-watchdog-load.service \
+in_target systemctl enable t3os-firstboot.service t3os-wifi.service hw-watchdog-load.service \
   net-watchdog.timer chrony-wait.service cpu-performance.service t3os-kernel-check.service t3os-firewall.service
-curtin in-target -- systemctl mask sleep.target suspend.target hibernate.target \
+in_target systemctl mask sleep.target suspend.target hibernate.target \
   hybrid-sleep.target suspend-then-hibernate.target
 # /tmp on disk. The 26.04 default is a RAM tmpfs that agents fill.
-curtin in-target -- systemctl mask tmp.mount
-curtin in-target -- /usr/local/lib/t3os/console "first boot pending"
-sh "$src/screen.sh" step 4 || true
+in_target systemctl mask tmp.mount
+in_target /usr/local/lib/t3os/console "first boot pending"
+screen step 4
+
+if [ "${1:-}" = raspi ]; then
+  # Ubuntu's installer turns cloud-init off after the install on a PC, too. The boot partition
+  # stays in the Pi, and every user can read it, so remove the keys and passwords.
+  touch /etc/cloud/cloud-init.disabled
+  rm -f /boot/firmware/t3os.tar.gz
+  printf '#cloud-config\n{}\n' >/boot/firmware/user-data
+  sync
+  systemctl reboot
+fi

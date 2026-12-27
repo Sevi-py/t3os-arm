@@ -14,10 +14,11 @@ STICK = Path(__file__).resolve().parents[1] / "stick"
 
 
 class FlashTests(unittest.TestCase):
-    def flash(self, scenario, expected="USB 16G", built=False, system="Linux"):
+    def flash(self, scenario, expected="USB 16G", built=False, system="Linux", image="image", disk="", size=10, card="SD"):
         # No system binaries in PATH. The fake block device is an ordinary file.
         script = (STICK / "flash.sh").read_text().replace("-b /dev/$disk", "-f $disk")
-        disk = "disk999" if system == "Darwin" else "test"
+        script = script.replace('/sys/block/$disk/device/type', 'type')
+        disk = disk or ("disk999" if system == "Darwin" else "test")
         mocks = r"""
 dirname() { echo .; }
 date() { :; }
@@ -28,19 +29,20 @@ sed() { /usr/bin/sed "$@"; }
 tr() { /usr/bin/tr "$@"; }
 diskutil() {
     case "$1" in
-      info) printf '   %s\n' "Device / Media Name:  USB" "Protocol:  USB" "Device Location:  External" \
-                "Disk Size:  16G (10 Bytes)" ;;
+      info) printf '   %s\n' "Device / Media Name:  USB" "Protocol:  ${protocol:-USB}" "Device Location:  ${place:-External}" \
+                "Disk Size:  16G ($size_of_disk Bytes)" ;;
       eject) [[ $scenario != eject ]] ;;
     esac
 }
 stat() { echo 10; }
+cat() { /bin/cat "$@"; }
 tee() { read -r line; echo "$line" >"$1"; }
 lsblk() {
     case "$2" in
       TRAN,TYPE*)
         if [[ $scenario == changed && -z $mounted ]]; then echo "usb disk Other 16G"
         else echo "usb disk USB 16G"; fi ;;
-      SIZE) if [[ $scenario == small ]]; then echo 9; else echo 10; fi ;;
+      SIZE) if [[ $scenario == small ]]; then echo 9; else echo "$size_of_disk"; fi ;;
       MODEL,SIZE) echo "USB          16G" ;;
       NAME,SIZE,LABEL*) echo "test 16G PHOTOS" ;;
       NAME,TYPE,MOUNTPOINTS)
@@ -74,8 +76,9 @@ PATH=/nonexistent
 """
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, ".cache").mkdir()
-            Path(tmp, "test").touch()
-            Path(tmp, ".cache/t3os-0.0.1-alpha-67b8cca.iso" if built else "image").write_bytes(b"iso")
+            Path(tmp, disk).touch()
+            Path(tmp, "type").write_text(f"{card}\n")
+            Path(tmp, ".cache/t3os-0.0.1-alpha-67b8cca.iso" if built else image).write_bytes(b"iso")
             args = [expected] if expected else []
             # Non-interactive bash cannot trap signals that were ignored on entry
             # (such as SIGHUP under nohup or agent runners), so restore default
@@ -89,7 +92,8 @@ PATH=/nonexistent
                 bash, "-c", mocks + script, "flash", disk, *args,
             ]
             result = subprocess.run(cmd,
-                                    cwd=tmp, env={"scenario": scenario, "system": system, "ISO": "" if built else "image"},
+                                    cwd=tmp, env={"scenario": scenario, "system": system, "ISO": "" if built else image, "size_of_disk": str(size),
+                                         **({"protocol": "Secure Digital", "place": "Internal"} if card == "SD" and system == "Darwin" and disk == "disk998" else {})},
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                     start_new_session=True)
             status = Path(tmp, ".cache/flash.status").read_text()
@@ -105,6 +109,16 @@ PATH=/nonexistent
                 result = self.flash(case)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("python3", result.stdout)
+
+    def test_the_image_of_a_raspberry_pi_can_go_to_an_sd_card(self):
+        big = 32 * 10**9
+        for kind in ({"system": "Darwin", "disk": "disk998"}, {"disk": "mmcblk0"}):
+            with self.subTest(**kind):
+                self.assertEqual(self.flash("ok", image="pi.img", size=big, **kind).returncode, 0)
+                self.assertIn("32 GB or more", self.flash("ok", image="pi.img", size=16 * 10**9, **kind).stderr)
+                self.assertNotEqual(self.flash("ok", size=big, **kind).returncode, 0)  # the installer needs a USB drive
+        self.assertIn("not a USB disk", self.flash("ok", image="pi.img", size=big, disk="mmcblk0", card="MMC").stderr)  # eMMC
+        self.assertEqual(self.flash("ok", image="pi.img", size=big).returncode, 0)
 
     def test_the_status_file_follows_the_write_and_the_check(self):
         text = (STICK / "flash.sh").read_text()

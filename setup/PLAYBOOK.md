@@ -60,7 +60,7 @@ If the user wants to update an existing box, stop here and follow
 An agent on the box does that update.
 
 - `~/t3os/VERSION` has the version and its commit. Compare it with the newest
-  release: `curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/VERSION`.
+  release: `curl -fsSL https://github.com/Sevi-py/t3os/releases/latest/download/VERSION`.
   If yours is older, rename `~/t3os`, download again, and move
   `stick/.cache/ubuntu-*.iso` into the new `stick/.cache/`. Move only that file: each
   release has its own package layer. Never unpack over an old folder. Old files can get
@@ -609,7 +609,7 @@ End with a short summary:
 - [Daily use](../docs/daily-use.md): how to watch agents, update, and remove t3os.
 
 If something failed and you could not fix it, offer to write a bug report for
-https://github.com/pingdotgg/t3os/issues: what happened, the box hardware,
+https://github.com/Sevi-py/t3os/issues: what happened, the box hardware,
 `~/t3os/VERSION`, the box's `/var/lib/t3os/history.jsonl`, and the relevant log
 lines. Remove secrets, names, addresses and home folder paths. Issues are public.
 Show the user the full text, and let them post it.

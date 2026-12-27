@@ -64,7 +64,9 @@ class FileTests(unittest.TestCase):
             self.assertIn("--expand-environment=no", command.split())
 
     def test_every_link_to_this_repo_is_the_right_one(self):
-        """With a wrong address, `t3os` and the doctor never see a new release."""
+        """With a wrong address, `t3os` and the doctor never see a new release. With the one of the
+        original project, a PC with an ARM processor gets updates that do not fit it."""
+        original = {"CONTRIBUTING.md", "SECURITY.md", "README.md", "CHANGELOG.md", "site/public/index.html", "tests/test_files.py"}
         repo, owners = STICK.parent, {}
         for path in repo.rglob("*"):
             name = path.relative_to(repo)
@@ -72,7 +74,7 @@ class FileTests(unittest.TestCase):
                 found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/t3os\b", path.read_text(errors="ignore"))
                 if found:
                     owners[str(name)] = set(found)
-        self.assertEqual({name: who for name, who in owners.items() if who != {"pingdotgg"}}, {})
+        self.assertEqual({name: who for name, who in owners.items() if who != {"Sevi-py"} and name not in original}, {})
         for name in ("README.md", "bin/t3os-doctor", "stick/root/usr/local/bin/t3os"):
             self.assertIn(name, owners)
 

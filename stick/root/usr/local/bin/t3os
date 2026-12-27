@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlencode
 
-GITHUB = "https://github.com/pingdotgg/t3os/releases"
+GITHUB = "https://github.com/Sevi-py/t3os/releases"
 INGEST = "https://ingest.t3.codes/v2/events"
 # For tests. Every output that used one of them says so.
 RELEASES = os.environ.get("T3OS_RELEASES_URL", GITHUB).rstrip("/")
@@ -220,9 +220,10 @@ def first_line(path: str, pattern: str = "(.*)") -> str:
 
 def hardware() -> str:
     """Brand and model, such as `GMKtec NucBox K8 Plus`. Nothing that is unique to one PC."""
+    board = first_line("/proc/device-tree/model")  # ARM boards, such as `Raspberry Pi 5 Model B Rev 1.0`
     dmi = "/sys/class/dmi/id/"
     vendor, model = first_line(dmi + "sys_vendor"), first_line(dmi + "product_name")
-    name = model if model.lower().startswith(vendor.lower()) else f"{vendor} {model}"
+    name = board or (model if model.lower().startswith(vendor.lower()) else f"{vendor} {model}")
     return re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9 ._()+,-]", "", name).strip()[:80] or "unknown"
 
 

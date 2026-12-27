@@ -47,9 +47,10 @@ class LayerTests(unittest.TestCase):
             (self.tmp / name).symlink_to(STICK.parent / name)
         (self.tmp / "VERSION").write_text(f"version=1.2.3\nstage=alpha\ncommit={'a' * 40}\n")
         build = self.stick / "build.sh"
-        build.write_text(re.sub("(?m)^iso_sha256=.*", f"iso_sha256={hashlib.sha256(ISO).hexdigest()}", build.read_text()))
+        build.write_text(re.sub("(?m)^( *)iso_sha256=.*", rf"\1iso_sha256={hashlib.sha256(ISO).hexdigest()}", build.read_text()))
         self.cache.mkdir()
-        (self.cache / "ubuntu-26.04-live-server-amd64.iso").write_bytes(ISO)
+        for arch in ("amd64", "arm64"):
+            (self.cache / f"ubuntu-26.04-live-server-{arch}.iso").write_bytes(ISO)
         (self.tmp / "sources").write_text(SOURCES)
         (self.tmp / "id.pub").write_text("ssh-ed25519 AAAA test\n")
         (self.tmp / "path").mkdir()
@@ -77,7 +78,21 @@ class LayerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f"{self.file} is ready", result.stdout)
         self.assertEqual(self.file.read_bytes(), LAYER)
-        self.assertEqual(self.urls(), ["https://github.com/pingdotgg/t3os/releases/download/v1.2.3/t3os-packages.squashfs"])
+        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os/releases/download/v1.2.3/t3os-packages.squashfs"])
+
+    def test_arm_has_its_own_iso_and_layer(self):
+        self.release()
+        self.assertEqual(self.build("fetch", T3OS_TARGET="arm64").returncode, 0)
+        self.assertEqual(self.urls(), [])  # this release has no layer for ARM
+        (self.stick / "layer-arm64.sha256").write_text((self.stick / "layer.sha256").read_text())
+        (self.tmp / "build.env").write_text("T3OS_TARGET=arm64\n")
+        result = self.build(T3OS_CONFIG=str(self.tmp / "build.env"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os/releases/download/v1.2.3/t3os-packages-arm64.squashfs"])
+        self.assertIn(f"-indev {self.cache}/ubuntu-26.04-live-server-arm64.iso", (self.tmp / "xorriso").read_text())
+        (iso,) = self.cache.glob("t3os-1*")
+        self.assertTrue(iso.name.endswith("-arm64.iso"), iso.name)
+        self.assertIn("must be amd64, arm64, or raspi", self.build(T3OS_TARGET="armhf").stderr)
 
     def test_a_wrong_file_stops_the_build(self):
         self.release()

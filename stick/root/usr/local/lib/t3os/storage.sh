@@ -7,6 +7,31 @@ vg_gib() {
   vgs --noheadings --nosuffix --units b -o "$1" "$vg" | awk '{print int($1 / 1073741824)}'
 }
 
+# The image for a Raspberry Pi has / in the last partition, with the rest of the disk free
+# behind it. Give / the size that Ubuntu's installer uses on a PC: half of the disk, at most
+# 100 GiB. The rest becomes a volume group. Each step can run again after a power cut.
+make_volume_group() {
+  local root=$1 disk number part size
+  vgs "$vg" &>/dev/null && return 0
+  disk=$(lsblk -no PKNAME "$root")
+  number=$(<"/sys/class/block/${root##*/}/partition")
+  part=/dev/$disk$([[ $disk != *[0-9] ]] || echo p)$((number + 1))
+  size=$(($(blockdev --getsize64 "/dev/$disk") / 1073741824 / 2))
+  ((size <= 100)) || size=100
+  if [[ ! -b $part ]]; then
+    # The kernel refuses to read the table again while / is in use, so tell it each change.
+    echo ",${size}G" | sfdisk --no-reread --no-tell-kernel --force -N "$number" "/dev/$disk"
+    echo ",,V" | sfdisk --no-reread --no-tell-kernel --force --append "/dev/$disk"
+    partx -u "/dev/$disk"
+    udevadm settle
+  fi
+  resize2fs "$root"
+  # An SD card can have old data there.
+  wipefs -a "$part"
+  pvcreate -ff -y "$part"
+  vgcreate "$vg" "$part"
+}
+
 make_swap() {
   local ram disk size
   ram=$(awk '/^MemTotal/ { print int($2 / 1048576 + 0.99) }' /proc/meminfo)
@@ -47,8 +72,14 @@ mount_storage() {
 }
 
 storage() {
-  local vg home=/home/${user:?} d tmp uid
-  vg=$(lvs --noheadings -o vg_name "$(findmnt -no SOURCE /)" | tr -d ' ')
+  local vg root home=/home/${user:?} d tmp uid
+  root=$(findmnt -no SOURCE /)
+  if [[ $(lsblk -dno TYPE "$root") == part ]]; then
+    vg=t3os
+    make_volume_group "$root"
+  else
+    vg=$(lvs --noheadings -o vg_name "$root" | tr -d ' ')
+  fi
   uid=$(id -u "$user")
   make_swap
   make_data_volumes
