@@ -108,6 +108,7 @@ block_time -I
 
 # shellcheck disable=SC2054 # the commas belong to QEMU
 base=(-accel "$accel" -machine "$machine" -cpu "$cpu" -smp "${VM_CPUS:-6}" -m "${VM_MEMORY:-10G}")
+stick=()
 if [[ $target == raspi ]]; then
   # The image is the disk. A new kernel goes to the boot partition only on a Raspberry Pi, so the
   # device tree has its name.
@@ -128,25 +129,45 @@ else
     boot=(-drive if=pflash,format=raw,readonly=on,file="$firmware" -drive if=pflash,format=raw,file="$work/vars.fd")
   fi
   # shellcheck disable=SC2054
-  boot+=(-drive if=none,id=usb,format=raw,readonly=on,file="$work/t3os.iso"
+  stick=(-drive if=none,id=usb,format=raw,readonly=on,file="$work/t3os.iso"
     -device qemu-xhci -device usb-storage,drive=usb,removable=on,bootindex=2)
 fi
 rtc=$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 3600 * int(sys.argv[1]))))' "${RTC_OFFSET:-9600}")
-"$qemu" "${base[@]}" "${boot[@]}" -display none \
-  -drive if=none,id=disk,format=qcow2,discard=unmap,file="$work/disk.qcow2" \
-  -device nvme,drive=disk,serial=t3ostest,bootindex=1 \
-  -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$t3_port-:3773 -device virtio-net-pci,netdev=lan \
-  -rtc base="$rtc" \
-  -serial file:"$work/serial.log" &
-vm=$!
+start_vm() {
+  "$qemu" "${base[@]}" "${boot[@]}" "$@" -display none \
+    -drive if=none,id=disk,format=qcow2,discard=unmap,file="$work/disk.qcow2" \
+    -device nvme,drive=disk,serial=t3ostest,bootindex=1 \
+    -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$t3_port-:3773 -device virtio-net-pci,netdev=lan \
+    -rtc base="$rtc" \
+    -chardev file,id=log,append=on,path="$work/serial.log" -serial chardev:log &
+  vm=$!
+}
+: >"$work/serial.log"
+installer_works() {
+  ! grep -aq 'An error occurred. Press enter' "$work/serial.log" || fail "the installer stopped. See $work/serial.log"
+}
 [[ $accel != tcg* ]] || echo "vm-install: this computer emulates the processor, so this takes hours"
 
 # First boot reboots at the end. Its unit is then skipped (ConditionResult=no).
 deadline=$((SECONDS + minutes * 60))
+if [[ -n ${VM_FIRMWARE:-} ]]; then
+  # U-Boot starts the stick again after the install, so take it out when the VM restarts.
+  start_vm "${stick[@]}" -no-reboot
+  while kill -0 $vm 2>/dev/null; do
+    installer_works
+    ((SECONDS < deadline)) || fail "not installed after $minutes minutes"
+    sleep 5
+  done
+  wait $vm || fail "the VM stopped"
+  echo "$((SECONDS / 60)) min: installed, and the stick is out"
+  start_vm
+else
+  start_vm ${stick[@]+"${stick[@]}"}
+fi
 last=
 until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -e /var/lib/t3os/done && echo done' 2>/dev/null) == $'no\ndone' ]]; do
   kill -0 $vm 2>/dev/null || fail "the VM stopped"
-  ! grep -aqs 'An error occurred. Press enter' "$work/serial.log" || fail "the installer stopped. See $work/serial.log"
+  installer_works
   now=$(box "sed -n 's/^  t3os: //p' /etc/issue" 2>/dev/null || true)
   [[ -z $now || $now == "$last" ]] || echo "$((SECONDS / 60)) min: $now"
   last=${now:-$last}
