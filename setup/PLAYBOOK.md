@@ -440,7 +440,8 @@ If `wait.sh` exits 2, the line before `ready:` says what is missing:
 If the user has a spare internal SSD for T3 Code, prefer it for the
 `ubuntu-vg/t3` volume. This separates database I/O from builds. Keep other
 drives disconnected during the automatic install. Only do this on a fresh
-box with the separate `t3` volume, before pairing or starting work.
+box with the separate `t3` volume, before pairing or starting work. On a Raspberry Pi, the
+volume group is `t3os`, not `ubuntu-vg`.
 
 1. After the first-boot reboot, shut down the box. Have the user connect
    the spare SSD. Boot without the USB stick. Verify the box again.

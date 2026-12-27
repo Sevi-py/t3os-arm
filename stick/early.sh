@@ -16,7 +16,12 @@ stop() { # <code> <title> <what is wrong> [<what to do>]...
 }
 # Boards with a Rockchip processor can keep their firmware (U-Boot or UEFI) on the same disk,
 # 32 KiB from its start. Nothing else shows it, and without it such a board does not start.
-firmware() { case $(dd if="/dev/$1" bs=1 skip=32768 count=4 2>/dev/null | tr -d '\0') in RKNS | RKSS) echo rockchip ;; esac; }
+# These are "RKNS", "RKSS", and the scrambled start of older ones, such as RK3399.
+firmware() {
+  case $(dd if="/dev/$1" bs=1 skip=32768 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n') in
+    524b4e53 | 524b5353 | 3b8cdcfc) echo rockchip ;;
+  esac
+}
 describe() { echo "/dev/$1 ($(lsblk -dno SIZE,MODEL "/dev/$1" | awk '{ $1 = $1; print }'))"; }
 
 draw step 1
@@ -68,6 +73,9 @@ if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
     signatures=$signatures$(firmware "$disk")
     [ "$children" != "$disk" ] || [ -n "$signatures" ] || continue
     [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "THIS PC HAS SEVERAL DISKS, AND ONE HAS DATA ON IT"
+    [ -z "$(firmware "$disk")" ] || stop DISK-HAS-FIRMWARE "THE START PROGRAM OF THIS BOARD IS ON ITS DISK" \
+      "$(describe "$disk") holds the U-Boot or UEFI that this board starts with. ERASE deletes it, and then the board may not start." \
+      "Write U-Boot or UEFI to the board's own flash memory (SPI) first. Then start the installer again, press the down arrow within 5 seconds, and pick ERASE."
     stop DISK-NOT-EMPTY "THIS PC ALREADY HAS DATA ON ITS DISK" "$(describe "$disk") is not empty." \
       "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del." \
       "If you want to delete everything on this disk and install t3os: press Ctrl+Alt+Del. At the menu, press the down arrow within 5 seconds, and pick ERASE."

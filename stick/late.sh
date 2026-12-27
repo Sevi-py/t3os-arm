@@ -11,6 +11,11 @@ if [ "${1:-}" = raspi ]; then
   src=$(dirname "$(readlink -f "$0")") t=
   in_target() { "$@"; }
   screen() { :; }
+  # Each image for a Raspberry Pi has the same labels, so / can be on the other disk.
+  [ "$(blkid -c /dev/null -t LABEL=writable -o device | wc -l)" = 1 ] || {
+    echo "t3os: another disk has Ubuntu or t3os on it" >&2
+    exit 1
+  }
 else
   src=/cdrom/t3os t=/target
   in_target() { curtin in-target -- "$@"; }
@@ -78,7 +83,7 @@ if [ -s "$src/wifi.yaml" ]; then
 fi
 chmod 600 "$t/etc/netplan/60-t3os.yaml"
 
-in_target systemctl enable t3os-firstboot.service t3os-wifi.service hw-watchdog-load.service \
+in_target systemctl enable t3os-wifi.service hw-watchdog-load.service \
   net-watchdog.timer chrony-wait.service cpu-performance.service t3os-kernel-check.service t3os-firewall.service
 in_target systemctl mask sleep.target suspend.target hibernate.target \
   hybrid-sleep.target suspend-then-hibernate.target
@@ -87,12 +92,12 @@ in_target systemctl mask tmp.mount
 in_target /usr/local/lib/t3os/console "first boot pending"
 screen step 4
 
+# Last, because on a Raspberry Pi a power cut before this line starts this script again.
+[ "${1:-}" != raspi ] || sync
+in_target systemctl enable t3os-firstboot.service
 if [ "${1:-}" = raspi ]; then
-  # Ubuntu's installer turns cloud-init off after the install on a PC, too. The boot partition
-  # stays in the Pi, and every user can read it, so remove the keys and passwords.
+  # Ubuntu's installer turns cloud-init off after the install on a PC, too.
   touch /etc/cloud/cloud-init.disabled
-  rm -f /boot/firmware/t3os.tar.gz
-  printf '#cloud-config\n{}\n' >/boot/firmware/user-data
   sync
   systemctl reboot
 fi

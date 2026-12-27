@@ -80,8 +80,10 @@ class DiskGuardTests(unittest.TestCase):
                     self.assertNotIn(self.install(NVME, HARD_DISK, full=full, layout=layout), ("nvme0n1", "sdc"))
 
     def test_a_disk_with_the_firmware_of_the_board_is_not_empty(self):
-        for start in (b"RKNS", b"RKSS"):
-            self.assertIn("DISK-NOT-EMPTY", self.install(NVME, start=start))
+        for start in (b"RKNS", b"RKSS", b"\x3b\x8c\xdc\xfc"):
+            message = self.install(NVME, start=start)
+            self.assertIn("DISK-HAS-FIRMWARE", message)
+            self.assertIn("ERASE deletes it", message)
         self.assertEqual(self.install(NVME, start=b"\0" * 4), "nvme0n1")
         self.assertEqual(self.install(NVME, start=b"RKNS", flag="t3os.erase"), "nvme0n1")
 
@@ -338,9 +340,10 @@ make_swap
 set -euo pipefail
 . "$1"
 vg=t3os
-vgs() { return 1; }
+pvs() { [[ -z $volumes ]] || printf '  %s\n' $volumes; }
+blkid() { printf '/dev/%s\n' "$system" $others; }
 lsblk() { echo "$parent"; }
-blockdev() { echo $((gib * 1073741824)); }
+blockdev() { case $2 in "/dev/$system") echo $((now * 1073741824)) ;; *) echo $((gib * 1073741824)) ;; esac; }
 sfdisk() { echo "sfdisk $* <$(cat)"; }
 partx() { echo "partx $*"; }
 udevadm() { :; }
@@ -351,19 +354,36 @@ vgcreate() { echo "vgcreate $*"; }
 make_volume_group "/dev/$system"
 """
         text = (STICK / "root/usr/local/lib/t3os/storage.sh").read_text()
-        for disk, system, data, gib, size in (("mmcblk0", "mmcblk0p2", "mmcblk0p3", 119, 59), ("sda", "sda2", "sda3", 931, 100),
-                                              ("nvme0n1", "nvme0n1p2", "nvme0n1p3", 28, 14)):
-            with self.subTest(disk=disk), tempfile.TemporaryDirectory() as tmp:
+
+        def run(disk, system, gib, now=4, group="", others=""):
+            with tempfile.TemporaryDirectory() as tmp:
                 Path(tmp, system).mkdir()
                 Path(tmp, system, "partition").write_text("2\n")
                 Path(tmp, "storage.sh").write_text(text.replace("/sys/class/block", tmp))
-                result = subprocess.run(["bash", "-c", script, "storage", Path(tmp, "storage.sh")], text=True, capture_output=True,
-                                        env={"parent": disk, "system": system, "gib": str(gib), "PATH": os.environ["PATH"]})
+                return subprocess.run(["bash", "-c", script, "storage", Path(tmp, "storage.sh")], text=True, capture_output=True,
+                                      env={"parent": disk, "system": system, "gib": str(gib), "now": str(now), "volumes": group,
+                                           "others": others, "PATH": os.environ["PATH"]})
+
+        for disk, system, data, gib, size in (("mmcblk0", "mmcblk0p2", "mmcblk0p3", 119, 59), ("sda", "sda2", "sda3", 931, 100),
+                                              ("nvme0n1", "nvme0n1p2", "nvme0n1p3", 28, 14)):
+            with self.subTest(disk=disk):
+                result = run(disk, system, gib)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 flags = "--no-reread --no-tell-kernel --force"
                 self.assertEqual(result.stdout.splitlines(), [
                     f"sfdisk {flags} -N 2 /dev/{disk} <,{size}G", f"sfdisk {flags} --append /dev/{disk} <,,V", f"partx -u /dev/{disk}",
                     f"resize2fs /dev/{system}", f"wipefs -a /dev/{data}", f"pvcreate -ff -y /dev/{data}", f"vgcreate t3os /dev/{data}"])
+        card = ("mmcblk0", "mmcblk0p2", 119)
+        done = run(*card, now=59, group="/dev/mmcblk0p3")
+        self.assertEqual((done.returncode, done.stdout), (0, ""), "a retry does nothing again")
+        # Each of these must stop before the first command that writes.
+        for case, message in (({"group": "/dev/sda3"}, "another disk"), ({"others": "sda2"}, "another disk"),
+                              ({"group": "/dev/mmcblk0p3 /dev/sda3"}, "another disk"), ({"now": 115}, "fills the disk")):
+            with self.subTest(case):
+                result = run(*card, **case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout.splitlines()[-1])
+                self.assertEqual(len(result.stdout.splitlines()), 1)
 
 
 class FirstBootTests(unittest.TestCase):

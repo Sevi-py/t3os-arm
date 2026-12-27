@@ -11,13 +11,24 @@ vg_gib() {
 # behind it. Give / the size that Ubuntu's installer uses on a PC: half of the disk, at most
 # 100 GiB. The rest becomes a volume group. Each step can run again after a power cut.
 make_volume_group() {
-  local root=$1 disk number part size
-  vgs "$vg" &>/dev/null && return 0
+  local root=$1 disk number part size group
   disk=$(lsblk -no PKNAME "$root")
   number=$(<"/sys/class/block/${root##*/}/partition")
   part=/dev/$disk$([[ $disk != *[0-9] ]] || echo p)$((number + 1))
+  # Each of these images has the same labels and the same name for its volume group. With an old
+  # one connected, Linux can take / from one disk and /home from the other.
+  group=$(pvs --noheadings -o pv_name -S "vg_name=$vg" | tr -d ' ')
+  if [[ -n $group && $group != "$part" || $(blkid -c /dev/null -t LABEL=writable -o device | wc -l) -gt 1 ]]; then
+    echo "another disk has Ubuntu or t3os on it. Turn off, disconnect that disk, and start again"
+    return 1
+  fi
+  [[ -z $group ]] || return 0
   size=$(($(blockdev --getsize64 "/dev/$disk") / 1073741824 / 2))
   ((size <= 100)) || size=100
+  if (($(blockdev --getsize64 "$root") > size * 1073741824)); then
+    echo "the system already fills the disk. Write the t3os image to it again"
+    return 1
+  fi
   if [[ ! -b $part ]]; then
     # The kernel refuses to read the table again while / is in use, so tell it each change.
     echo ",${size}G" | sfdisk --no-reread --no-tell-kernel --force -N "$number" "/dev/$disk"

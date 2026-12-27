@@ -46,14 +46,16 @@ Ubuntu's own image for the Raspberry Pi instead, and that is already the finishe
 
 4. Put the card or SSD into the Pi, connect Ethernet if you can, and turn it on. Leave it in: it
    is the disk of the Pi. There is no countdown and no ERASE.
-5. The Pi sets itself up and restarts two times. Go on with
+5. The Pi sets itself up and restarts two or three times. Do not turn it off before `ready`. Go on with
    [step 5](setup-by-hand.md#5-connect).
 
+- **Only one disk.** Disconnect every other disk or card that has Ubuntu or t3os on it. All images
+  have the same names inside, so the Pi could mix them up. First boot stops when it sees two.
 - **To start from an SSD,** the Pi's own boot settings must allow it. If the Pi does not start,
   run `sudo rpi-eeprom-config --edit` on any system on that Pi, and set `BOOT_ORDER=0xf416`. That
   tries NVMe, then the SD card, then USB.
 - **Power:** use the power supply for your model. With a weak one, an SSD can disappear.
-- **The keys of the PC are on the card** until its first start. Then the Pi removes them from the
+- **The keys of the PC are on the card** until its first starts are over. Then the Pi removes them from the
   part that other computers can read.
 - **The disk:** `/` gets half of it, at most 100 GiB. The rest is swap, T3 Code data and `/home`,
   as [on a PC](../stick/README.md#storage).

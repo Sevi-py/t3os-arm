@@ -243,6 +243,13 @@ sysctl -q vm.dirty_expire_centisecs=100 vm.dirty_writeback_centisecs=100
 current=repair_packages
 repair_packages
 
+# The boot partition stays in a Raspberry Pi, and every user can read it, so remove the keys and
+# passwords that raspi.py put there. late.sh has copied them.
+if [[ -e /boot/firmware/t3os.tar.gz ]]; then
+  printf '#cloud-config\n{}\n' >/boot/firmware/user-data
+  rm /boot/firmware/t3os.tar.gz
+  sync
+fi
 step storage "setting up swap, T3 Code and /home"
 step name "setting the hostname"
 current=online

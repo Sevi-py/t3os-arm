@@ -113,6 +113,17 @@ class UserDataTests(unittest.TestCase):
             subprocess.run(["sh", "-c", setup], stderr=subprocess.DEVNULL, check=True)
             self.assertIn("the setup FAILED", Path(tmp, "issue").read_text())
 
+    def test_cloud_init_gets_a_script_for_every_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, body = raspi.user_data("tester", "Test", "UTC", "x").partition("\n")
+            (command,) = json.loads(body)["bootcmd"]
+            for _ in range(2):
+                subprocess.run([part.replace("/var/lib/cloud", tmp) if i == 2 else part for i, part in enumerate(command)], check=True)
+            script = Path(tmp, "scripts/per-boot/t3os")
+            self.assertEqual(script.read_text(), raspi.SETUP)
+            self.assertTrue(script.read_text().startswith("#!/bin/sh\n"))
+            self.assertTrue(os.access(script, os.X_OK))
+
 
 if __name__ == "__main__":
     unittest.main()

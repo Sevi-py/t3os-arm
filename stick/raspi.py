@@ -23,11 +23,14 @@ import tempfile
 from pathlib import Path
 
 FAT = (0x0B, 0x0C)
-SETUP = """mkdir -m 700 /run/t3os-setup &&
+SETUP = """#!/bin/sh
+mkdir -m 700 /run/t3os-setup &&
 tar -xzf /boot/firmware/t3os.tar.gz -C /run/t3os-setup &&
 sh /run/t3os-setup/t3os/late.sh raspi || {
-printf '\\n  t3os: the setup FAILED. Connect a keyboard, or write the image again.\\n  Log: /var/log/cloud-init-output.log\\n\\n' >>/etc/issue
-agetty --reload; }"""
+printf '\\n  t3os: the setup FAILED. Turn this computer off, disconnect all other disks, and start it again.\\n  Log: /var/log/cloud-init-output.log\\n\\n' >>/etc/issue
+agetty --reload; }
+"""
+PER_BOOT = "/var/lib/cloud/scripts/per-boot/t3os"
 
 
 def unpack(source: Path, target: Path) -> None:
@@ -72,7 +75,10 @@ def user_data(user: str, name: str, zone: str, password_hash: str) -> str:
         # storage.sh divides the disk. By default / takes all of it at every start.
         "growpart": {"mode": "off"},
         "resize_rootfs": False,
-        "runcmd": [["sh", "-c", SETUP]],
+        # Not runcmd, which cloud-init never runs again after a power cut in the middle of it.
+        # cloud-init does this at every start, and then runs the script, until late.sh turns it off.
+        "bootcmd": [["sh", "-c", f"mkdir -p {PER_BOOT.rpartition('/')[0]} && printf %s \"$1\" >{PER_BOOT} && chmod 755 {PER_BOOT}",
+                     "sh", SETUP]],
     }
     # YAML breaks an emoji that is written as two JSON escapes. See build.sh.
     escapes = {n: f"\\u{n:04x}" for n in (*range(0x7F, 0xA0), 0xFFFE, 0xFFFF)}

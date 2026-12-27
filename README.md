@@ -48,8 +48,8 @@ Everything below this was written by my LLMs, not me.
 The original [t3os](https://github.com/pingdotgg/t3os) needs an Intel or AMD processor. This
 fork, t3os-arm, also runs on computers with a 64-bit ARM processor: the Raspberry Pi 4 and 5, boards with
 UEFI such as the Radxa ROCK 5B, and ARM virtual machines. **[ARM computers](docs/arm.md)** says
-what works, what to prepare, and what nobody has tested yet. A PC with an Intel or AMD
-processor works as before.
+what works, what to prepare, and what nobody has tested yet. For a PC with an
+Intel or AMD processor, take the original: it has tested releases, and this fork has none yet.
 
 Please do not report problems of this fork to the original project.
 
