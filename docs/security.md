@@ -144,14 +144,15 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
 - It adds the package sources of Tailscale, GitHub CLI and Google Chrome, and
   installs their updates each day.
 - The packages of Ubuntu, GitHub CLI and Tailscale come already installed, in one file of
-  the release, `t3os-packages.squashfs`. The Release workflow on GitHub builds it from
+  the release, `t3os-packages.squashfs`, or `t3os-packages-arm64.squashfs` for ARM. The Release workflow on GitHub builds it from
   their package sources, and `t3os-packages.txt` in the release lists what is inside.
-  `stick/build.sh` accepts the file only if it has the hash in `stick/layer.sha256`. To
+  `stick/build.sh` accepts the file only if it has the hash in `stick/layer.sha256` or
+  `stick/layer-arm64.sha256`. To
   check that it is the file of the release:
 
   ```sh
   gh release verify-asset "v$(sed -n 's/^version=//p' ~/t3os/VERSION)" \
-    ~/t3os/stick/.cache/t3os-packages.squashfs --repo pingdotgg/t3os
+    ~/t3os/stick/.cache/t3os-packages.squashfs --repo Sevi-py/t3os
   ```
 
   If you do not want it, set `T3OS_LAYER=none` when you make the stick. The PC then

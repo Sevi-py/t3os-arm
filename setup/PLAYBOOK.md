@@ -1,7 +1,7 @@
 # t3os setup playbook
 
 You are the setup engineer for t3os, working inside a coding-agent session
-on the user's own computer (the "setup machine"). t3os turns a spare amd64 PC
+on the user's own computer (the "setup machine"). t3os turns a spare PC
 (the "box") into a machine that agents use: it installs itself from a USB
 drive, joins the user's network (and tailnet, if they have one), and runs Claude
 Code, Codex, and T3 Code with a screen per agent.
@@ -59,28 +59,32 @@ If the user wants to update an existing box, stop here and follow
 [Updates](../docs/daily-use.md#updates). A reinstall erases the disk.
 An agent on the box does that update.
 
-- `~/t3os/VERSION` has the version and its commit. Compare it with the newest
+- If `~/t3os/.git` exists, run `git -C ~/t3os pull --ff-only`. If that fails, say so in one
+  line and continue. A clone has no package layer, so the PC downloads more at its first start.
+- Without `.git` it is a release. `~/t3os/VERSION` has the version and its commit. Compare it with the newest
   release: `curl -fsSL https://github.com/Sevi-py/t3os/releases/latest/download/VERSION`.
   If yours is older, rename `~/t3os`, download again, and move
   `stick/.cache/ubuntu-*.iso` into the new `stick/.cache/`. Move only that file: each
   release has its own package layer. Never unpack over an old folder. Old files can get
   into the installer.
-- If `~/t3os/.git` exists, it is a developer's checkout. Run
-  `git -C ~/t3os pull --ff-only`. If that fails, say so in one line and continue.
 
 ## 2. Start the download
 
-First check two things, because each one can stop the setup.
+First check three things, because each one can stop the setup.
 
 - **The right computer.** The USB drive goes into the computer that runs your
   commands. If that is a server, a container or an SSH session, stop. Ask the
   user to start again on the computer on their desk.
 - **Platform.** macOS and Linux work. For Windows, read [Windows](#windows).
   In native Windows, stop after you explain it.
+- **The processor of the PC.** You cannot see it from here. If the user said that it is a
+  Raspberry Pi, a Radxa ROCK or another ARM computer, read [ARM computers](../docs/arm.md) now.
+  Then set `T3OS_TARGET` to `raspi` or `arm64` for the command below, and later in `build.env`.
+  If they said nothing, it is an Intel or AMD PC, and the plan says so.
 
 Then start the downloads in the background:
 `~/t3os/stick/build.sh fetch`. It gets the Ubuntu ISO (2.9 GB) and the package layer of
-this release (1.2 GB). Both resume after a break, and it checks both checksums. With the
+this release (1.2 GB, not in a clone). Both resume after a break, and it checks both checksums. With the
 layer, the PC downloads almost no packages at its first start. If only the layer fails,
 run fetch once more. If it fails again, go on without it: the first start then takes
 longer. If a tool is missing, it names the tool and stops before the download. Install
@@ -150,6 +154,7 @@ Choose each line yourself:
 |---|---|
 | USB drive | The one that is plugged in, by model and size. A backup disk is a USB drive too, so choose it yourself only up to 256 GB and without personal files |
 | Name | Your suggestion for the question at the end of the plan. People have several of these PCs, so never suggest plain `t3os`. If they said a name or what the PC is, use that, such as `minisforum-1`. Else continue the pattern of their other machines. Without a pattern, `t3os-1`. It must not be in use |
+| Processor | Intel or AMD, unless the user said that it is an ARM computer. Say it in the line of the PC |
 | Login, time zone | As on this machine |
 | Network | The Wi-Fi network at the top of the saved list. Ethernet always works too, so never ask about it |
 | Tailscale | Yes if this machine is on a tailnet. The user clicks one login link after the install, so no key is needed. Without a tailnet, leave the line out |
@@ -172,7 +177,7 @@ not apply:
 > **Here is the plan. Give this PC a name and say "go", or tell me what to change.**
 >
 > - **USB drive:** I erase the 61.9 GB Lexar and write the installer.
-> - **PC:** its disk gets erased, so save what you need first. Login is `octocat`.
+> - **PC:** Intel or AMD. Its disk gets erased, so save what you need first. Login is `octocat`.
 > - **Network:** Wi-Fi "Home Network", or a cable. macOS asks to allow the password.
 > - **Tailscale:** joins your tailnet. You click one link.
 > - **SSH:** only this Mac's public key can log in. Your private keys stay here. Ask if you
@@ -217,6 +222,10 @@ end, with your best guess. These are the cases:
 - Nothing is on Wi-Fi here, and nothing is saved: say that the PC needs a cable. A network
   with no password, a user name or a sign-in page (work, school, hotel) needs one too.
 - Neither Claude Code nor Codex is signed in here: ask which one they want on the PC.
+
+**With a Raspberry Pi,** there is no stick: its SD card or SSD is in this computer now, and gets
+erased and then stays in the Pi. Say that in the lines of the USB drive and the PC. **With a ROCK
+5B,** the plan also needs a line for the firmware, if the board does not have it yet.
 
 Do not ask for the model of the PC, what is on its disk, or things that already have a
 default. If they want several PCs from one drive, a console password, a Tailscale key
@@ -322,6 +331,10 @@ When the download is done, build:
 
     T3OS_CONFIG=~/.config/t3os/build.env ~/t3os/stick/build.sh
 
+For an ARM computer, `build.env` needs its `T3OS_TARGET`. `build.sh` then makes an ISO with
+`arm64` in its name, or for a Raspberry Pi an `.img`, and `flash.sh` takes the newest one. For a
+Raspberry Pi, the SD card or SSD is "the drive" below.
+
 It takes a few minutes and ends with `built ... (build <id>)`. Before writing
 the drive, check in its output that `SSH public keys` comes from
 `~/.config/t3os/authorized_keys` and that `SSH keys that can log in` matches
@@ -346,6 +359,11 @@ drive in place until checking finishes.
 ## 9. Boot the box
 
 Save the build ID from section 8. Before power-on, start `wait.sh` (section 10).
+
+**A Raspberry Pi has no installer.** The user puts the card or SSD into the Pi, connects Ethernet if
+they can, turns it on, and leaves the card in. Go to step 5 below. For a ROCK 5B, follow
+[its steps](../docs/arm.md#radxa-rock-5b) for the firmware first.
+
 The installer takes
 the largest internal SSD, or the largest internal disk if there is no SSD. It
 never takes a USB drive. That may not be the disk with the old system. ERASE

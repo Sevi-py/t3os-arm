@@ -15,15 +15,26 @@
 #
 # The ISO never gets Wi-Fi, Tailscale or account credentials: build.sh runs
 # with a clean environment.
-#   RTC_OFFSET       hardware clock error (default "+400 days", so TLS
-#                    certificates look expired. Try "+7 hours" too)
-#   VM_MEMORY        default 10G. 6G is enough, for a host with less RAM
+#   T3OS_TARGET      what to build: the default is amd64 or arm64, like this computer. raspi
+#                    tests the image for a Raspberry Pi. No virtual machine is a Raspberry Pi,
+#                    so QEMU starts the kernel of the image, and its boot firmware is not tested
+#   RTC_OFFSET       hardware clock error in hours (default 9600, so TLS
+#                    certificates look expired. Try 7 too)
+#   VM_MEMORY        default 10G. 6G is enough, for a host with less RAM. 3G works for ARM
+#   VM_CPUS          default 6
+#   VM_FIRMWARE      for ARM: a U-Boot for QEMU, such as /usr/lib/u-boot/qemu_arm64/u-boot.bin,
+#                    in place of UEFI
+#   VM_ACCEL         tcg: emulate the processor, for a computer without KVM. An ARM computer
+#                    then gets a Cortex-A76, like the Raspberry Pi 5 and the ROCK 5B. Takes hours
 #   T3CODE_CHANNEL   default stable, what people get
 #   T3OS_LAYER       the package layer to test (stick/layer.sh), or none. By default a
 #                    release tests its own, and a clone has none
 # Needs KVM, passwordless sudo, qemu-system-x86, qemu-utils, ovmf, xorriso,
-# 12 GB of free RAM and about 30 GB of disk. Use a disposable host: the time
+# 12 GB of free RAM and about 30 GB of disk. On ARM, qemu-system-arm and qemu-efi-aarch64, and
+# for raspi also mtools and device-tree-compiler. Use a disposable host: the time
 # block is a firewall rule for this user, removed at exit.
+# On a Mac with Apple silicon: brew install qemu xorriso mtools. There it changes no firewall,
+# so the time servers work, and it does not test how first boot corrects a wrong clock.
 # Logs stay in stick/.cache/vm/.
 set -euo pipefail
 umask 077
@@ -32,7 +43,22 @@ work=$root/stick/.cache/vm
 port=2222
 t3_port=2223
 fail() { echo "vm-install: FAIL: $*" >&2; exit 1; }
-[[ -w /dev/kvm ]] || fail "no access to /dev/kvm"
+case $(uname -m) in
+  arm64 | aarch64) target=${T3OS_TARGET:-arm64} qemu=qemu-system-aarch64 machine=virt tty=ttyAMA0 ;;
+  *) target=${T3OS_TARGET:-amd64} qemu=qemu-system-x86_64 machine=q35 tty=ttyS0 ;;
+esac
+if [[ $(uname -s) == Darwin ]]; then
+  mac=1 accel=hvf firmware=$(brew --prefix)/share/qemu/edk2-aarch64-code.fd vars=$(brew --prefix)/share/qemu/edk2-aarch64-vars.fd
+else
+  mac=0 accel=kvm firmware=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd
+  [[ $target == amd64 ]] || firmware=/usr/share/AAVMF/AAVMF_CODE.fd vars=/usr/share/AAVMF/AAVMF_VARS.fd
+  [[ -w /dev/kvm || ${VM_ACCEL:-} == tcg ]] || fail "no access to /dev/kvm"
+fi
+cpu=host minutes=90
+if [[ ${VM_ACCEL:-} == tcg ]]; then
+  accel=tcg,thread=multi cpu=max minutes=330
+  [[ $machine != virt ]] || cpu=cortex-a76
+fi
 
 rm -rf "$work"
 mkdir -p "$work"
@@ -40,7 +66,7 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 env -i HOME="$work" PATH="$PATH" T3OS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" \
   T3OS_USER=tester T3OS_HOSTNAME=t3os-vm T3CODE_CHANNEL="${T3CODE_CHANNEL:-stable}" \
   T3OS_INSTALL_PING=0 T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
-  T3OS_LAYER="${T3OS_LAYER:-}" EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
+  T3OS_TARGET="$target" T3OS_LAYER="${T3OS_LAYER:-}" EXTRA_CMDLINE="console=tty0 console=$tty" "$root/stick/build.sh"
 
 echo "t3os-vm $(cut -d' ' -f1,2 "$work/keys/ssh_host_ed25519_key.pub")" >"$work/known_hosts"
 cat >"$work/ssh_config" <<EOF
@@ -65,6 +91,7 @@ box() { ssh t3os-vm "$@"; }
 
 block_time() { # -I to block, -D to unblock
   local fw
+  ((!mac)) || return 0
   for fw in iptables ip6tables; do
     sudo -n "$fw" -w "$1" OUTPUT -m owner --uid-owner "$(id -u)" -p udp --dport 123 -j REJECT
     sudo -n "$fw" -w "$1" OUTPUT -m owner --uid-owner "$(id -u)" -p tcp --dport 4460 -j REJECT
@@ -74,29 +101,49 @@ vm=
 trap '[[ -z $vm ]] || kill $vm 2>/dev/null || true; block_time -D 2>/dev/null || true' EXIT
 block_time -I
 
-qemu-img create -q -f qcow2 "$work/disk.qcow2" 256G
-cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/vars.fd"
-qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m "${VM_MEMORY:-10G}" -display none \
-  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-  -drive if=pflash,format=raw,file="$work/vars.fd" \
+# shellcheck disable=SC2054 # the commas belong to QEMU
+base=(-accel "$accel" -machine "$machine" -cpu "$cpu" -smp "${VM_CPUS:-6}" -m "${VM_MEMORY:-10G}")
+if [[ $target == raspi ]]; then
+  # The image is the disk. A new kernel goes to the boot partition only on a Raspberry Pi, so the
+  # device tree has its name.
+  qemu-img create -q -f qcow2 -b "$work/t3os.iso" -F raw "$work/disk.qcow2" 256G
+  for file in vmlinuz initrd.img cmdline.txt; do
+    MTOOLS_SKIP_CHECK=1 mcopy -n -i "$work/t3os.iso@@1M" "::/current/$file" "$work/$file"
+  done
+  "$qemu" "${base[@]}" -machine dumpdtb="$work/pi.dtb" -display none 2>/dev/null
+  fdtput -t s "$work/pi.dtb" / model "Raspberry Pi 4 Model B Rev 1.4"
+  boot=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$(cat "$work/cmdline.txt")" -dtb "$work/pi.dtb")
+else
+  qemu-img create -q -f qcow2 "$work/disk.qcow2" 256G
+  if [[ -n ${VM_FIRMWARE:-} ]]; then
+    boot=(-bios "$VM_FIRMWARE")
+  else
+    cp "$vars" "$work/vars.fd"
+    # shellcheck disable=SC2054
+    boot=(-drive if=pflash,format=raw,readonly=on,file="$firmware" -drive if=pflash,format=raw,file="$work/vars.fd")
+  fi
+  # shellcheck disable=SC2054
+  boot+=(-drive if=none,id=usb,format=raw,readonly=on,file="$work/t3os.iso"
+    -device qemu-xhci -device usb-storage,drive=usb,removable=on,bootindex=2)
+fi
+rtc=$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 3600 * int(sys.argv[1]))))' "${RTC_OFFSET:-9600}")
+"$qemu" "${base[@]}" "${boot[@]}" -display none \
   -drive if=none,id=disk,format=qcow2,discard=unmap,file="$work/disk.qcow2" \
   -device nvme,drive=disk,serial=t3ostest,bootindex=1 \
-  -drive if=none,id=usb,format=raw,readonly=on,file="$work/t3os.iso" \
-  -device qemu-xhci -device usb-storage,drive=usb,removable=on,bootindex=2 \
   -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$t3_port-:3773 -device virtio-net-pci,netdev=lan \
-  -rtc base="$(date -u -d "${RTC_OFFSET:-+400 days}" +%Y-%m-%dT%H:%M:%S)" \
+  -rtc base="$rtc" \
   -serial file:"$work/serial.log" &
 vm=$!
 
 # First boot reboots at the end. Its unit is then skipped (ConditionResult=no).
-deadline=$((SECONDS + 5400))
+deadline=$((SECONDS + minutes * 60))
 last=
 until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -e /var/lib/t3os/done && echo done' 2>/dev/null) == $'no\ndone' ]]; do
   kill -0 $vm 2>/dev/null || fail "the VM stopped"
   now=$(box "sed -n 's/^  t3os: //p' /etc/issue" 2>/dev/null || true)
   [[ -z $now || $now == "$last" ]] || echo "$((SECONDS / 60)) min: $now"
   last=${now:-$last}
-  ((SECONDS < deadline)) || fail "not ready after 90 minutes. Last status: $last"
+  ((SECONDS < deadline)) || fail "not ready after $minutes minutes. Last status: $last"
   sleep 15
 done
 echo "== clocks"
@@ -124,22 +171,22 @@ commit=$(sed -n 's/^commit=//p' "$root/VERSION")
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || commit=$(git -C "$root" rev-parse HEAD)
 # One line, with this commit and build. The VM started with a wrong clock, so the
 # time is right only if first boot corrected it.
-python3 - "$work/history.jsonl" "$commit" "$(box cat /etc/t3os/build-id)" <<'PY' || fail "the first line of the history is wrong"
+python3 - "$work/history.jsonl" "$commit" "$(box cat /etc/t3os/build-id)" "$minutes" <<'PY' || fail "the first line of the history is wrong"
 import json, sys
 from datetime import datetime, timezone
-(text,), commit, build = open(sys.argv[1]).read().splitlines(), *sys.argv[2:]
+(text,), commit, build, minutes = open(sys.argv[1]).read().splitlines(), *sys.argv[2:]
 line = json.loads(text)
 age = (datetime.now(timezone.utc) - datetime.fromisoformat(line["time"].replace("Z", "+00:00"))).total_seconds()
 print(f"written {age / 60:.0f} minutes ago")
 assert (line["kind"], line["commit"], line["build"]) == ("install", commit, build)
-assert 0 < age < 5400
+assert 0 < age < int(minutes) * 60
 PY
 box 'stat -c "%a %U %n" /var/lib/t3os/history.jsonl; ! sudo sh -c ": >/var/lib/t3os/history.jsonl" 2>/dev/null' || fail "the history can be overwritten"
 release=$("$root/stick/root/usr/local/lib/t3os/release" "$work/history.jsonl")
 grep -qxF "t3os $release" "$work/issue" || fail "the console does not show $release"
 echo exit | ssh -tt t3os-vm >"$work/login" 2>&1 || true
 grep -F "t3os $release" "$work/login" || fail "the SSH login does not show $release"
-grep -F "($(sed 's/ (/, /; s/)$//' <<<"$release"))" "$root/stick/.cache/stage/grub.cfg" || fail "the boot menu does not show $release"
+[[ $target == raspi ]] || grep -F "($(sed 's/ (/, /; s/)$//' <<<"$release"))" "$root/stick/.cache/stage/grub.cfg" || fail "the boot menu does not show $release"
 
 echo "== file modes"
 # Every file from root/ must be readable by the login user.
@@ -150,12 +197,21 @@ bad=$(box 'while read -r f; do [ -r "$f" ] && { [ ! -d "$f" ] || [ -x "$f" ]; } 
 box 'stat -c "%a %n" /etc/systemd/user/t3os-update-agents.timer /usr/local/bin/t3os-update-agents'
 
 echo "== kernel"
+if [[ $target == raspi ]]; then
+  # QEMU does not start the kernel that first boot installed.
+  box 'uname -r; sudo grep -aq "cgroup_enable=memory" /boot/firmware/*/cmdline.txt; dpkg-query -W linux-image-raspi &&
+    ls /boot/firmware/ && ! dpkg-query -W -f "\${db:Status-Status}" linux-image-generic-hwe-26.04-edge 2>/dev/null | grep -qx installed' ||
+    fail "this is not the kernel for a Raspberry Pi"
+  box '! sudo grep -rqa -e tester -e "PRIVATE KEY" /boot/firmware/user-data && test ! -e /boot/firmware/t3os.tar.gz' ||
+    fail "the keys are still on the boot partition"
+else
 # The box runs the kernel that apt tracks, so kernel updates reach it.
 box 'uname -r; dpkg-query -W -f "\${Depends}" linux-image-generic-hwe-26.04-edge | grep -q "linux-image-$(uname -r)"' ||
   fail "the running kernel is not the one apt updates"
 # README.md tells people to use Linux 7.0 when 7.3 does not work on their PC.
 box 'v=$(ls /boot/vmlinuz-7.0.* | sort -V | tail -n 1 | sed "s|.*/vmlinuz-||") && echo "$v" && test -s "/boot/initrd.img-$v" &&
   sudo grep -q "menuentry .Ubuntu, with Linux $v. " /boot/grub/grub.cfg' || fail "there is no Linux 7.0 to go back to"
+fi
 
 echo "== packages"
 # With a package layer, first boot has little to download here.
@@ -164,7 +220,7 @@ box 'test -z "$(dpkg --audit)" && sudo apt-get check -qq && test ! -e /usr/sbin/
   ! dpkg-query -W -f "\${Package} \${db:Status-Status}\n" snapd kdump-tools 2>/dev/null | grep " installed"' || fail "the packages are not right"
 
 echo "== time service"
-box "journalctl -b all -u t3os-firstboot -o cat | grep 't3os: clock was'" || fail "first boot did not correct the clock"
+((mac)) || box "journalctl -b all -u t3os-firstboot -o cat | grep 't3os: clock was'" || fail "first boot did not correct the clock"
 # With no time server, first boot must not wait for chrony. The boots after it do.
 box '! journalctl -b -1 -u chrony-wait -o cat | grep Starting && journalctl -b -u chrony-wait -o cat | grep Starting' ||
   fail "chrony-wait ran in first boot, or not after it"

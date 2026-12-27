@@ -1,5 +1,8 @@
 # Set up by hand
 
+**For a Raspberry Pi or another computer with an ARM processor, read
+[ARM computers](arm.md) first.** It says what to change in these steps.
+
 These are the steps that the setup agent does for you. You need a Mac or Linux
 computer, the PC, and a USB drive of 8 GB or more. Read
 [Security](security.md) first.
@@ -19,12 +22,12 @@ First install the tools that you need:
 Then get t3os:
 
 ```sh
-curl -fsSL -o ~/t3os.tar.gz https://github.com/Sevi-py/t3os/releases/latest/download/t3os.tar.gz && mkdir ~/t3os && tar xzf ~/t3os.tar.gz -C ~ && rm ~/t3os.tar.gz
+git clone https://github.com/Sevi-py/t3os.git ~/t3os
 cd ~/t3os
 ```
 
 If you have an old `~/t3os` folder, rename it first. Old files must not get into the
-installer.
+installer. If you made that folder with `git clone`, run `git -C ~/t3os pull --ff-only` instead.
 
 If `~/.ssh/id_ed25519.pub` does not exist, make a key with
 `ssh-keygen -t ed25519`. The PC accepts only this key. If you give it a passphrase, run
@@ -216,7 +219,7 @@ your PC. The same secrets are on your computer, in `~/.config/t3os/secrets` and
 You can look at t3os before you erase a PC. Do steps 1 to 3, but do not write the USB
 drive. The installer is the file `stick/.cache/t3os-*.iso`.
 
-Make a virtual machine on a computer with an Intel or AMD processor:
+Make a virtual machine:
 
 - 8 GB of memory, 4 CPU cores and an empty disk of 64 GB or more
 - the ISO as its CD drive
@@ -234,5 +237,7 @@ We tested this with QEMU and KVM on Linux, also with the disk and CD drive that 
 uses by default. It also works in Hyper-V: Generation 2, static memory, an External virtual
 switch, and Secure Boot with the template `Microsoft UEFI Certificate Authority`. It also
 works in VMware ESXi 8: UEFI with Secure Boot off, PVSCSI disk, VMXNET3 network, and a SATA
-CD drive. We did not test VirtualBox. A Mac with Apple silicon does not work, because it has
-another kind of processor.
+CD drive. We did not test VirtualBox.
+
+On a Mac with Apple silicon, or another ARM computer, build the installer with
+`T3OS_TARGET=arm64` and choose UEFI firmware. [ARM computers](arm.md#virtual-machines) says more.

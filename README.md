@@ -43,6 +43,16 @@ the one doing it.
 
 Everything below this was written by my LLMs, not me.
 
+## This fork runs on ARM
+
+The original [t3os](https://github.com/pingdotgg/t3os) needs an Intel or AMD processor. This
+fork also runs on computers with a 64-bit ARM processor: the Raspberry Pi 4 and 5, boards with
+UEFI such as the Radxa ROCK 5B, and ARM virtual machines. **[ARM computers](docs/arm.md)** says
+what works, what to prepare, and what nobody has tested yet. A PC with an Intel or AMD
+processor works as before.
+
+Please do not report problems of this fork to the original project.
+
 ## Start
 
 **This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
@@ -50,7 +60,7 @@ Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
-curl -fsSL -o ~/t3os.tar.gz https://github.com/Sevi-py/t3os/releases/latest/download/t3os.tar.gz && mkdir ~/t3os && tar xzf ~/t3os.tar.gz -C ~ && rm ~/t3os.tar.gz
+git clone https://github.com/Sevi-py/t3os.git ~/t3os
 If ~/t3os already exists, use that folder.
 ```
 
@@ -86,8 +96,8 @@ and the settings that agents need. It is not a new Linux distribution.
 
 ## What you need
 
-- A spare PC with a 64-bit Intel or AMD processor, 8 GB of RAM and 128 GB of disk.
-  256 GB or more is better.
+- A spare PC with a 64-bit Intel or AMD processor, or one of these
+  [ARM computers](docs/arm.md), with 8 GB of RAM and 128 GB of disk. 256 GB or more is better.
 - A USB drive of 8 GB or more. It gets erased too.
 - A Mac or Linux computer with about 10 GB free, to make the stick. Windows may work
   through WSL2, but nobody has tried it on a real PC.
@@ -111,7 +121,7 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
-**Does not work:** ARM processors.
+**ARM computers:** tested only in virtual machines so far. [Read what that means](docs/arm.md#what-was-tested).
 
 - **t3os updates only with your yes.** An agent tells you about a new release and
   [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.
@@ -147,7 +157,8 @@ when you say yes. We cannot answer those.
 
 ## Known catches
 
-Problems that we know about, with checks and commands. **You can point your agent
+Problems that we know about, with checks and commands. ARM computers have
+[a few more](docs/arm.md#known-catches). **You can point your agent
 here.** The commands run on the PC, for example after `ssh t3os`. We tested them in a
 virtual machine on 2026-12-20. Where no real hardware was tested, the text says so.
 
@@ -322,7 +333,7 @@ start them over SSH. In T3 Code you choose this for each thread. Look at all oth
 
 ### Use Linux 7.0 instead of 7.3
 
-t3os starts Linux 7.3, because new PCs need it. Ubuntu's own Linux 7.0 is installed too.
+Not on a Raspberry Pi, which has a kernel of its own. t3os starts Linux 7.3, because new PCs need it. Ubuntu's own Linux 7.0 is installed too.
 
 **Try it.** This counts for one start. `uname -r` then begins with 7.0. The next restart
 goes back to 7.3.

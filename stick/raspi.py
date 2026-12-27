@@ -14,6 +14,7 @@ Needs mtools, and no root. Works on macOS and Linux.
 import json
 import lzma
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -30,7 +31,13 @@ agetty --reload; }"""
 
 
 def unpack(source: Path, target: Path) -> None:
-    opened = lzma.open(source) if source.suffix == ".xz" else open(source, "rb")
+    # The xz program is several times faster than Python, but macOS does not have it.
+    xz = shutil.which("xz") if source.suffix == ".xz" else None
+    if xz:
+        process = subprocess.Popen([xz, "-dcT0", str(source)], stdout=subprocess.PIPE)
+        opened = process.stdout
+    else:
+        opened = lzma.open(source) if source.suffix == ".xz" else open(source, "rb")
     with opened as image, open(target, "wb") as out:
         while chunk := image.read(4 << 20):
             if chunk.count(0) == len(chunk):
@@ -38,6 +45,8 @@ def unpack(source: Path, target: Path) -> None:
             else:
                 out.write(chunk)
         out.truncate(out.tell())
+    if xz and process.wait():
+        sys.exit("build: could not unpack Ubuntu's image")
 
 
 def boot_partition(image: Path) -> int:
@@ -94,7 +103,7 @@ def main() -> None:
         pack(stage, tmp / "t3os.tar.gz")
         flags = subprocess.run(["mtype", "-i", drive, "::/current/cmdline.txt"], env=env, check=True,
                                stdout=subprocess.PIPE, text=True).stdout.split()
-        # The firmware of the Pi turns memory limits off, and t3os needs them for the agents.
+        # On a Pi, Linux can start without memory limits. t3os needs them for the agents.
         flags += ["cgroup_enable=memory", *os.environ.get("EXTRA_CMDLINE", "").split()]
         (tmp / "cmdline.txt").write_text(" ".join(flags) + "\n")
         for name, target in files.items():

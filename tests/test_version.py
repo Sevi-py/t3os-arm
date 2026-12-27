@@ -19,6 +19,7 @@ release = runpy.run_path(str(ROOT / "stick/root/usr/local/lib/t3os/release"))
 
 # Two packages in the form of Ubuntu's index, and curl and xorriso without a network.
 DEB = b"deb"
+LAYERS = {"layer.sha256": "t3os-packages.squashfs", "layer-arm64.sha256": "t3os-packages-arm64.squashfs"}
 INDEX = "\n".join(f"Package: linux-{kind}-7.3.0-15-generic\nFilename: pool/{kind}.deb\n"
                   f"SHA512: {hashlib.sha512(DEB).hexdigest()}\n" for kind in ("image", "modules")) + \
     "\nPackage: linux-image-generic\nDepends: linux-image-7.3.0-15-generic, linux-modules-7.3.0-15-generic\n"
@@ -63,9 +64,10 @@ class StampTests(unittest.TestCase):
 
     def unpack(self):
         """The release tarball, unpacked."""
-        layer = self.clone / "stick/.cache/t3os-packages.squashfs"
-        layer.parent.mkdir(exist_ok=True)
-        layer.write_bytes(DEB)  # what the curl above downloads, so build.sh accepts it
+        cache = self.clone / "stick/.cache"
+        cache.mkdir(exist_ok=True)
+        for layer in LAYERS.values():
+            (cache / layer).write_bytes(DEB)  # what the curl above downloads, so build.sh accepts it
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         subprocess.run([self.clone / "bin/publish"], env=self.env, check=True, capture_output=True)
         subprocess.run(["tar", "-xzf", self.clone / "stick/.cache/t3os.tar.gz", "-C", self.tmp], check=True)
@@ -135,20 +137,25 @@ class StampTests(unittest.TestCase):
         self.assertFalse(self.build(self.clone)[0]["modified"])
         self.assertEqual(list((self.clone / "stick/.cache/stage/t3os/root").rglob(".DS_Store")), [])
 
-    def test_a_release_names_the_hash_of_its_layer(self):
+    def test_a_release_names_the_hash_of_its_layers(self):
         tree = self.unpack()
-        text = (tree / "stick/layer.sha256").read_text()
-        self.assertEqual(text, f"{hashlib.sha256(DEB).hexdigest()}  t3os-packages.squashfs\n")
-        # Newer than VERSION means edited.
-        self.assertEqual((tree / "stick/layer.sha256").stat().st_mtime, (tree / "VERSION").stat().st_mtime)
+        for name, layer in LAYERS.items():
+            self.assertEqual((tree / "stick" / name).read_text(), f"{hashlib.sha256(DEB).hexdigest()}  {layer}\n")
+            # Newer than VERSION means edited.
+            self.assertEqual((tree / "stick" / name).stat().st_mtime, (tree / "VERSION").stat().st_mtime)
         self.assertFalse(self.build(tree)[0]["modified"])
 
     def test_a_missing_layer_stops_the_release(self):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        result = subprocess.run([self.clone / "bin/publish"], env=self.env, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("stick/layer.sh", result.stderr)
-        self.assertFalse((self.clone / "stick/.cache/t3os.tar.gz").exists())
+        (self.clone / "stick/.cache").mkdir()
+        for have in (None, *LAYERS.values()):
+            with self.subTest(have=have):
+                for layer in LAYERS.values():
+                    (self.clone / "stick/.cache" / layer).write_bytes(DEB if layer == have else b"")
+                result = subprocess.run([self.clone / "bin/publish"], env=self.env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stick/layer.sh", result.stderr)
+                self.assertFalse((self.clone / "stick/.cache/t3os.tar.gz").exists())
 
     def test_no_commit_stops_the_build(self):
         shutil.rmtree(self.clone / ".git")
