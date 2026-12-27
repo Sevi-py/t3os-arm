@@ -71,10 +71,10 @@ class FileTests(unittest.TestCase):
         for path in repo.rglob("*"):
             name = path.relative_to(repo)
             if path.is_file() and not {".git", ".cache", "__pycache__"} & set(name.parts):
-                found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/t3os\b", path.read_text(errors="ignore"))
+                found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+/t3os(?:-arm)?)\b", path.read_text(errors="ignore"))
                 if found:
                     owners[str(name)] = set(found)
-        self.assertEqual({name: who for name, who in owners.items() if who != {"Sevi-py"} and name not in original}, {})
+        self.assertEqual({name: who for name, who in owners.items() if who != {"Sevi-py/t3os-arm"} and name not in original}, {})
         for name in ("README.md", "bin/t3os-doctor", "stick/root/usr/local/bin/t3os"):
             self.assertIn(name, owners)
 

@@ -22,7 +22,7 @@ First install the tools that you need:
 Then get t3os:
 
 ```sh
-git clone https://github.com/Sevi-py/t3os.git ~/t3os
+git clone https://github.com/Sevi-py/t3os-arm.git ~/t3os
 cd ~/t3os
 ```
 

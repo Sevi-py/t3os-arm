@@ -78,7 +78,7 @@ class LayerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f"{self.file} is ready", result.stdout)
         self.assertEqual(self.file.read_bytes(), LAYER)
-        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os/releases/download/v1.2.3/t3os-packages.squashfs"])
+        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os-arm/releases/download/v1.2.3/t3os-packages.squashfs"])
 
     def test_arm_has_its_own_iso_and_layer(self):
         self.release()
@@ -88,7 +88,7 @@ class LayerTests(unittest.TestCase):
         (self.tmp / "build.env").write_text("T3OS_TARGET=arm64\n")
         result = self.build(T3OS_CONFIG=str(self.tmp / "build.env"))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os/releases/download/v1.2.3/t3os-packages-arm64.squashfs"])
+        self.assertEqual(self.urls(), ["https://github.com/Sevi-py/t3os-arm/releases/download/v1.2.3/t3os-packages-arm64.squashfs"])
         self.assertIn(f"-indev {self.cache}/ubuntu-26.04-live-server-arm64.iso", (self.tmp / "xorriso").read_text())
         (iso,) = self.cache.glob("t3os-1*")
         self.assertTrue(iso.name.endswith("-arm64.iso"), iso.name)

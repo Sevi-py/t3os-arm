@@ -43,10 +43,10 @@ the one doing it.
 
 Everything below this was written by my LLMs, not me.
 
-## This fork runs on ARM
+## t3os-arm: a fork for ARM computers
 
 The original [t3os](https://github.com/pingdotgg/t3os) needs an Intel or AMD processor. This
-fork also runs on computers with a 64-bit ARM processor: the Raspberry Pi 4 and 5, boards with
+fork, t3os-arm, also runs on computers with a 64-bit ARM processor: the Raspberry Pi 4 and 5, boards with
 UEFI such as the Radxa ROCK 5B, and ARM virtual machines. **[ARM computers](docs/arm.md)** says
 what works, what to prepare, and what nobody has tested yet. A PC with an Intel or AMD
 processor works as before.
@@ -60,7 +60,7 @@ Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
-git clone https://github.com/Sevi-py/t3os.git ~/t3os
+git clone https://github.com/Sevi-py/t3os-arm.git ~/t3os
 If ~/t3os already exists, use that folder.
 ```
 
@@ -146,7 +146,7 @@ before you choose a PC.
 
 ## Help
 
-Open an [issue](https://github.com/Sevi-py/t3os/issues). Say which PC you have and
+Open an [issue](https://github.com/Sevi-py/t3os-arm/issues). Say which PC you have and
 what its screen shows. In `~/t3os` on your own computer, run
 `bin/t3os-doctor --share t3os` and add what it prints. It hides names and addresses.
 Report security problems [in private](SECURITY.md).

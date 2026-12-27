@@ -142,10 +142,10 @@ program that we tested with. We did not try UTM itself, Parallels or VMware Fusi
 ## What was tested
 
 Nobody has installed this on a real board yet. If you do, please open an
-[issue](https://github.com/Sevi-py/t3os/issues) and say how it went.
+[issue](https://github.com/Sevi-py/t3os-arm/issues) and say how it went.
 
 The tests so far ran on GitHub's ARM computers and in virtual machines:
-[ARM test](https://github.com/Sevi-py/t3os/actions/workflows/arm64.yml) shows the newest result. It
+[ARM test](https://github.com/Sevi-py/t3os-arm/actions/workflows/arm64.yml) shows the newest result. It
 
 - installs t3os with UEFI, with U-Boot, and from the image for the Raspberry Pi, on an emulated
   processor of the kind in the Raspberry Pi 5 and the ROCK 5B
