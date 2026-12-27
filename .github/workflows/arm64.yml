@@ -11,7 +11,7 @@ on:
         value: ${{ jobs.layer.outputs.sha256 }}
   push:
     branches: [main, arm64]
-    paths: ["stick/**", ".github/workflows/arm64.yml"]
+    paths: ["stick/**", tests/vm-install.sh, ".github/workflows/arm64.yml"]
 permissions:
   contents: read
 concurrency:
