@@ -54,9 +54,9 @@ else
   [[ $target == amd64 ]] || firmware=/usr/share/AAVMF/AAVMF_CODE.fd vars=/usr/share/AAVMF/AAVMF_VARS.fd
   [[ -w /dev/kvm || ${VM_ACCEL:-} == tcg ]] || fail "no access to /dev/kvm"
 fi
-cpu=host minutes=90
+cpu=host minutes=90 slow=1
 if [[ ${VM_ACCEL:-} == tcg ]]; then
-  accel=tcg,thread=multi cpu=max minutes=330
+  accel=tcg,thread=multi cpu=max minutes=330 slow=12
   [[ $machine != virt ]] || cpu=cortex-a76
 fi
 
@@ -79,7 +79,7 @@ Host t3os-vm
   UserKnownHostsFile "$work/known_hosts"
   BatchMode yes
   ConnectTimeout 10
-  ServerAliveInterval 10
+  ServerAliveInterval $((10 * slow))
   LogLevel ERROR
 EOF
 # The doctor calls plain ssh, so give it one that knows the VM.
@@ -147,6 +147,11 @@ until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -
   ((SECONDS < deadline)) || fail "not ready after $minutes minutes. Last status: $last"
   sleep 15
 done
+# An emulated install takes an hour, so its checks go on after a problem, and all count at the end.
+problems=0
+if ((slow > 1)); then
+  fail() { echo "vm-install: FAIL: $*" >&2; problems=$((problems + 1)); }
+fi
 echo "== clocks"
 # Time servers are still blocked, so only first boot can have set these clocks.
 for source in 'date +%s' 'cat /sys/class/rtc/rtc0/since_epoch'; do
@@ -186,7 +191,7 @@ box 'stat -c "%a %U %n" /var/lib/t3os/history.jsonl; ! sudo sh -c ": >/var/lib/t
 release=$("$root/stick/root/usr/local/lib/t3os/release" "$work/history.jsonl")
 grep -qxF "t3os $release" "$work/issue" || fail "the console does not show $release"
 echo exit | ssh -tt t3os-vm >"$work/login" 2>&1 || true
-grep -F "t3os $release" "$work/login" || fail "the SSH login does not show $release"
+grep -F "t3os $release" "$work/login" || { cat "$work/login"; fail "the SSH login does not show $release"; }
 [[ $target == raspi ]] || grep -F "($(sed 's/ (/, /; s/)$//' <<<"$release"))" "$root/stick/.cache/stage/grub.cfg" || fail "the boot menu does not show $release"
 
 echo "== file modes"
@@ -257,8 +262,8 @@ box 'gid=$(getent group kvm | cut -d: -f3)
 echo "== stray import"
 # A Python script that lost its quotes over SSH runs ImageMagick's import. With
 # a display it takes the whole screen and waits for a click.
-box 'test -z "${DISPLAY:-}"; timeout 10 import sqlite3, os 2>/dev/null; test $? -ne 124
-  DISPLAY=:99 timeout 5 xdpyinfo >/dev/null' || fail "a stray import can block the shared screen"
+box 'test -z "${DISPLAY:-}"; timeout '$((10 * slow))' import sqlite3, os 2>/dev/null; test $? -ne 124
+  DISPLAY=:99 timeout '$((5 * slow))' xdpyinfo >/dev/null' || fail "a stray import can block the shared screen"
 
 echo "== doctor"
 # These fail on a healthy box in this test: ext4 has no rollback, there is no
@@ -294,4 +299,5 @@ box 't3os info && t3os update --notice && test -s ~/.cache/t3os/notice.json' || 
 box 'T3OS_RELEASES_URL=http://127.0.0.1:9 t3os guide catches' | grep MT7925 >/dev/null || fail "no guide without a network"
 box 't3os feedback bug --area other --expected "a draft" --actual "on $(hostname) in $HOME/x" | tee /dev/stderr | grep -q "Nothing was sent" &&
   ! grep -rqE "t3os-vm|/home/tester" ~/.local/state/t3os/feedback' || fail "t3os feedback does not make a masked draft"
+((!problems)) || { echo "vm-install: $problems checks failed" >&2; exit 1; }
 echo "vm-install: PASS"
