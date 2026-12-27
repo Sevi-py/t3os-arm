@@ -61,10 +61,9 @@ if [[ ${VM_ACCEL:-} == tcg ]]; then
 fi
 
 flags="console=tty0 console=$tty"
-# Without ACPI, Ubuntu's installer starts this service for Qualcomm processors. On others it stops
-# at once. An emulated processor is too slow for the limit of systemd, so it starts again for ever,
-# and then netplan runs out of time.
-((slow == 1)) || flags+=" systemd.mask=pd-mapper.service"
+# With a random address for the kernel, Linux also separates its page tables. On an emulated processor
+# that makes the installer so slow that netplan runs out of time. U-Boot gives Linux the random number.
+((slow == 1)) || flags+=" nokaslr"
 
 rm -rf "$work"
 mkdir -p "$work"
@@ -147,7 +146,7 @@ deadline=$((SECONDS + minutes * 60))
 last=
 until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -e /var/lib/t3os/done && echo done' 2>/dev/null) == $'no\ndone' ]]; do
   kill -0 $vm 2>/dev/null || fail "the VM stopped"
-  ! grep -aq 'An error occurred. Press enter' "$work/serial.log" || fail "the installer stopped. See $work/serial.log"
+  ! grep -aqs 'An error occurred. Press enter' "$work/serial.log" || fail "the installer stopped. See $work/serial.log"
   now=$(box "sed -n 's/^  t3os: //p' /etc/issue" 2>/dev/null || true)
   [[ -z $now || $now == "$last" ]] || echo "$((SECONDS / 60)) min: $now"
   last=${now:-$last}
