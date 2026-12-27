@@ -64,7 +64,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends qemu-system-arm qemu-utils qemu-efi-aarch64 u-boot-qemu \
+          sudo apt-get install -yq --no-install-recommends qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu u-boot-qemu \
             xorriso mtools device-tree-compiler
           # This needs about 30 GB. Nothing here uses these tools.
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup

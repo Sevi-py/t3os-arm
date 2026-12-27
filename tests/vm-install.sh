@@ -30,7 +30,7 @@
 #   T3OS_LAYER       the package layer to test (stick/layer.sh), or none. By default a
 #                    release tests its own, and a clone has none
 # Needs KVM, passwordless sudo, qemu-system-x86, qemu-utils, ovmf, xorriso,
-# 12 GB of free RAM and about 30 GB of disk. On ARM, qemu-system-arm and qemu-efi-aarch64, and
+# 12 GB of free RAM and about 30 GB of disk. On ARM, qemu-system-arm, qemu-efi-aarch64 and ipxe-qemu, and
 # for raspi also mtools and device-tree-compiler. Use a disposable host: the time
 # block is a firewall rule for this user, removed at exit.
 # On a Mac with Apple silicon: brew install qemu xorriso mtools. There it changes no firewall,
@@ -110,7 +110,7 @@ if [[ $target == raspi ]]; then
   for file in vmlinuz initrd.img cmdline.txt; do
     MTOOLS_SKIP_CHECK=1 mcopy -n -i "$work/t3os.iso@@1M" "::/current/$file" "$work/$file"
   done
-  "$qemu" "${base[@]}" -machine dumpdtb="$work/pi.dtb" -display none 2>/dev/null
+  "$qemu" "${base[@]}" -machine dumpdtb="$work/pi.dtb" -nic none -display none
   fdtput -t s "$work/pi.dtb" / model "Raspberry Pi 4 Model B Rev 1.4"
   boot=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$(cat "$work/cmdline.txt")" -dtb "$work/pi.dtb")
 else
@@ -134,6 +134,7 @@ rtc=$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%S", tim
   -rtc base="$rtc" \
   -serial file:"$work/serial.log" &
 vm=$!
+[[ $accel != tcg* ]] || echo "vm-install: this computer emulates the processor, so this takes hours"
 
 # First boot reboots at the end. Its unit is then skipped (ConditionResult=no).
 deadline=$((SECONDS + minutes * 60))
