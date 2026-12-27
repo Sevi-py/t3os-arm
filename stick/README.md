@@ -19,6 +19,10 @@ This page is the reference for people who want to know or change how it works.
    packages, agents, dev tools and the agent screens. It restarts the PC once.
 6. `desktop.sh` and `github.sh` finish the setup over SSH.
 
+A Raspberry Pi has no UEFI, so it skips Ubuntu's installer. `build.sh` runs `raspi.py`, which
+puts the settings and `root/` on the boot partition of Ubuntu's image for the Raspberry Pi. At
+the first start, cloud-init makes the user and runs `late.sh`. The rest is the same, from step 5.
+
 ## Before you build
 
 - Use a spare PC. Back up its data and disconnect other drives. The installer
@@ -41,6 +45,7 @@ so run `T3OS_LAYER="$HOME/my layer" stick/build.sh` to use the same path.
 
 | Setting | Meaning | Default |
 |---|---|---|
+| `T3OS_TARGET` | The kind of computer: `amd64` for Intel and AMD, or `arm64` or `raspi` for an [ARM computer](../docs/arm.md) | `amd64` |
 | `SSH_KEYS_FILE` or `GITHUB_USER` | Who can log in: the public keys in this file, or those on github.com/`<user>.keys`. One of them is required. | |
 | `T3OS_USER` | Login name | This computer's user |
 | `T3OS_NAME` | Full name | `T3OS_USER` |
@@ -92,6 +97,9 @@ stick/layer.sh
 T3OS_LAYER=stick/.cache/t3os-packages.squashfs stick/build.sh
 ```
 
+The layer is for the kind of processor that built it. On an ARM computer it is
+`t3os-packages-arm64.squashfs`, for `T3OS_TARGET=arm64`. The image for a Raspberry Pi has no layer.
+
 `layer.sh` also writes `t3os-packages.txt`, the list of the packages with their source
 packages. Each release has it too. `layer.sh` stops when the layer is too large for a
 GitHub release (2 GiB), or when Ubuntu's installer could not use it. The installer has no
@@ -110,6 +118,8 @@ The installer uses one disk.
 | `/home` | Projects, worktrees, caches and agent data | Everything else, XFS |
 
 - `/home` gets about 44 GB on a 128 GB disk, 74 GB on 256 GB, and 248 GB on 500 GB.
+- The image for a Raspberry Pi has `/` on a normal partition, with half of the disk, at most
+  100 GiB. The rest is on the volume group `t3os`.
 - T3 Code's database has its own volume, so a full `/home` cannot stop it. With
   less than 64 GiB left after swap, it stays on `/home`.
 - Everything else is on one mount, because hard links do not work across mounts.
@@ -172,6 +182,7 @@ our own.
 - At each start, `t3os-kernel-check` looks for a crash of the running kernel and
   for a network card without a driver. It shows an error on the console, at SSH
   login and in the doctor. It never changes the kernel.
+- A Raspberry Pi keeps Ubuntu's kernel for the Raspberry Pi (Linux 7.0), and nothing else.
 - Ubuntu's own Linux 7.0 is installed too. [Known catches](../README.md#known-catches)
   says how to use it.
 
@@ -233,6 +244,10 @@ empty disk. The hardware clock is 400 days wrong, and time servers are blocked.
 After first boot it checks the version, the kernels, the clocks, file permissions, services, the
 storage layout, KVM access and `bin/t3os-doctor`.
 
+On an ARM computer it tests ARM, and `T3OS_TARGET=raspi` tests the image for a Raspberry Pi. A Mac
+with Apple silicon works too. Set `VM_MEMORY=3G` there. Without KVM, `VM_ACCEL=tcg` takes hours.
+The workflow **ARM test** does that on GitHub.
+
 A clone tests the installer without a package layer. To test one, set `T3OS_LAYER` to its
 file.
 
@@ -244,6 +259,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | File | Runs | Does |
 |---|---|---|
 | `build.sh` | your computer | Builds the ISO. `build.sh fetch` only downloads Ubuntu and the package layer |
+| `raspi.py` | your computer, from `build.sh` | Puts t3os into Ubuntu's image for the Raspberry Pi |
 | `layer.sh` | Linux, for a release | Builds the [package layer](#package-layer) |
 | `secret.sh` | your computer, in a terminal | Asks for a password or key and saves it for the build |
 | `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it, with live progress in the terminal and `.cache/flash.status` |
@@ -255,7 +271,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
 | `screen.sh` | installer | Draws the installer's screen: the steps, live copy progress, and one clear message with a code when it stops or breaks |
-| `late.sh` | installer, end | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
+| `late.sh` | installer, end. On a Raspberry Pi, first start | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |
 

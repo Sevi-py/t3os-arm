@@ -535,5 +535,15 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(clean(plain), plain)
 
 
+class HardwareTests(unittest.TestCase):
+    def test_an_arm_board_has_its_name_in_the_device_tree(self):
+        board = "/proc/device-tree/model"
+        pc = {"/sys/class/dmi/id/sys_vendor": "GMKtec", "/sys/class/dmi/id/product_name": "NucBox K8 Plus"}
+        for files, expected in ((pc, "GMKtec NucBox K8 Plus"), ({board: "Radxa ROCK 5B\0"}, "Radxa ROCK 5B"),
+                                ({board: "Raspberry Pi 5 Model B Rev 1.0\0"}, "Raspberry Pi 5 Model B Rev 1.0"), ({}, "unknown")):
+            with self.subTest(expected), mock.patch.object(t3os, "first_line", lambda path, files=files: files.get(path, "")):
+                self.assertEqual(t3os.hardware(), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

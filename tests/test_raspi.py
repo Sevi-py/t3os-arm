@@ -10,10 +10,12 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
 sys.path.insert(0, str(STICK))
-import raspi  # noqa: E402
+with mock.patch.object(sys, "dont_write_bytecode", True):  # build.sh would copy __pycache__
+    import raspi
 
 START, SIZE = 2048, 16384  # sectors
 
