@@ -1,62 +1,35 @@
-<img src="docs/header.svg" alt="t3os" width="100%">
+# t3os for ARM computers
+
+> [!IMPORTANT]
+> **This is an unofficial fork** of [pingdotgg/t3os](https://github.com/pingdotgg/t3os). Theo and
+> Ping, who make t3os, did not make this fork. They do not check, endorse or support it. Please do
+> not report its problems to them.
 
 > [!WARNING]
-> This is an early alpha release. Use with caution. I'm sorry in advance for all the issues 🙃
+> This is an early alpha. It passes its tests on emulated ARM computers, but
+> [nobody has installed it on a real board yet](docs/arm.md#what-was-tested).
 
-## t3os is not for you.
+t3os turns a spare computer into a machine for coding agents. It is a set of scripts that installs
+normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes) and the tools and
+settings that agents need. You do not work on that computer yourself. You give your agents work
+from your own one.
 
-It's not for me either. t3os was built for your agents.
+The original needs an Intel or AMD processor. This fork adds 64-bit ARM:
 
-If you only have one computer, you should not use t3os. If you plan to actually open and
-look at the computer that you install this operating system on, you should not use t3os. If
-you want something well maintained externally and reliable, you should not use t3os.
+| Computer | How you install it |
+|---|---|
+| Raspberry Pi 4 and 5 | Write an image to the SD card or SSD that stays in the Pi |
+| Radxa ROCK 5B and 5B+ | Write a boot firmware to the board once, and then use a USB stick |
+| Other ARM boards, mini PCs and servers with UEFI or a new U-Boot, if Ubuntu's own Linux supports them | USB stick |
+| ARM virtual machines, also on a Mac with Apple silicon | ISO |
 
-If you want an actual OS, t3os is not for you. It's literally just a bunch of hacks on top of
-Ubuntu 26.04.
-
-If you find yourself frustrated that your agents don't have what they need, that they waste
-tokens calling syntaxes that your Mac doesn't support, that they hit permissions errors on
-everything you want to do, that they're unable to take a screenshot to show you what work
-they're doing, that multiple threads often step on each other and cause problems when you
-work in parallel, that your resources aren't being utilized properly because of random
-permission systems that are wasting half of your CPU, that you know your machine could do
-more for your agents and it isn't. If any of that is true, you should give t3os a shot.
-
-To put it simply, t3os is a headless operating system for you. Every image is created based
-on your needs and expectations, and once flashed on a machine, that box is effectively now
-subordinated into your fleet. If you have an old computer sitting around that could be
-running agents, t3os is designed to be the best possible solution for those agents to run,
-assuming you never plan on using the computer for other things.
-
-I personally already run this operating system on half a dozen machines, and it has reduced
-the machine-caused errors that my agents see in my day-to-day work by about 70% compared to
-my Macs. Generally speaking, if the agent wants it, it's already there, and if it isn't, it
-will be able to install it as it needs.
-
-No more SSHing in just to type a sudo password. No more clicking 100 permission error flows
-so that your agent can open a browser. It all kind of just works as long as your agent is
-the one doing it.
-
-\- [theo](https://x.com/theo)
-
-# "The Slop Line"
-
-Everything below this was written by my LLMs, not me.
-
-## t3os-arm: a fork for ARM computers
-
-The original [t3os](https://github.com/pingdotgg/t3os) needs an Intel or AMD processor. This
-fork, t3os-arm, also runs on computers with a 64-bit ARM processor: the Raspberry Pi 4 and 5, boards with
-UEFI such as the Radxa ROCK 5B, and ARM virtual machines. **[ARM computers](docs/arm.md)** says
-what works, what to prepare, and what nobody has tested yet. For a PC with an
-Intel or AMD processor, take the original: it has tested releases, and this fork has none yet.
-
-Please do not report problems of this fork to the original project.
+**[The ARM guide](docs/arm.md)** has the steps for each one, and says what does not work. For a PC
+with an Intel or AMD processor, use [the original](https://github.com/pingdotgg/t3os).
 
 ## Start
 
-**This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
-Codex. Paste this:
+**This erases the disk of the ARM computer.** These pages often call that computer "the PC". Open
+a coding agent on your own computer: T3 Code, Claude Code or Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
@@ -65,14 +38,15 @@ If ~/t3os already exists, use that folder.
 ```
 
 The agent looks at how your computer is set up and shows you one short plan. Say "go", and
-it makes the stick, tells you what to press on the PC, and connects everything. Plan 30 to
-60 minutes. Most of that is waiting.
+it makes the stick or the image, tells you what to do at the PC, and connects everything. Plan
+about an hour, and more with an SD card or if the board needs a firmware first. Most of that is
+waiting.
 
 The agent needs permission to run commands on your computer. The plan names
 each drive that it erases, and has a table of what gets copied to the PC. You can read
 [the playbook](setup/PLAYBOOK.md) first.
 
-No agent? [Set it up by hand](docs/setup-by-hand.md).
+No agent? [Set it up by hand](docs/setup-by-hand.md), together with [the ARM guide](docs/arm.md).
 
 After that, [daily use](docs/daily-use.md) says how to give it work, watch an agent, update
 the PC and [remove t3os](docs/daily-use.md#remove-t3os). [Why agents need this](docs/why.md)
@@ -88,40 +62,34 @@ has the longer story.
 - **It lets you in over SSH, with your key only.** A firewall refuses other new
   connections from the internet. Your own network can open what an agent starts. The
   disk is not encrypted. Read [Security](docs/security.md).
-- **It counts itself once.** After the install, the PC sends us one anonymous "install
-  completed" ping. [See all of it, or turn it off](docs/security.md#what-t3os-sends).
-
-It installs normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes)
-and the settings that agents need. It is not a new Linux distribution.
+- **It counts itself once.** After the install, the PC sends one anonymous "install
+  completed" ping to the makers of the original t3os, and not to this fork.
+  [See all of it, or turn it off](docs/security.md#what-t3os-sends).
 
 ## What you need
 
-- A spare PC with a 64-bit Intel or AMD processor, or one of these
-  [ARM computers](docs/arm.md), with 8 GB of RAM and 128 GB of disk. 256 GB or more is better.
-- A USB drive of 8 GB or more. It gets erased too.
-- A Mac or Linux computer with about 10 GB free, to make the stick. Windows may work
+- One of the [ARM computers above](docs/arm.md), with 8 GB of RAM and 128 GB of disk. 256 GB or
+  more is better, and an SSD is better than an SD card.
+- A USB drive of 8 GB or more. It gets erased too. A Raspberry Pi does not need one.
+- A Mac or Linux computer with about 10 GB free, to make the stick or the image. Windows may work
   through WSL2, but nobody has tried it on a real PC.
 - An Ethernet cable for the first start, if you can. Wi-Fi also works.
 - A Claude or ChatGPT account, or an API key
 - Optional: [Tailscale](https://tailscale.com), to reach the PC from anywhere
 
-No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a-virtual-machine).
+No ARM computer yet? [Try it in a virtual machine](docs/arm.md#virtual-machines).
 
 ## Status and limits
 
-**This is Alpha Release 0.0.8.** It is early, and things will break.
+**This is based on Alpha Release 0.0.8 of the original.** It is early, and things will break. This
+fork has no release of its own yet, so you install the newest code.
 
-Checked on 2026-12-26.
+**Tested:** on 2026-12-28, the full install passed on emulated ARM processors: with UEFI, with
+U-Boot, and from the image for the Raspberry Pi. [ARM test](https://github.com/Sevi-py/t3os-arm/actions/workflows/arm64.yml)
+shows the newest result.
 
-**Tested:** the full install test passes in virtual machines (smallest: 8 GB of RAM and
-a 64 GB disk). 0.0.2 was installed on one real PC by
-an early tester, and several more installs have finished since then. 0.0.1 was installed over Wi-Fi on a Minisforum mini PC (AMD Ryzen 7 255); its first
-start took 10 minutes with no failed steps. Three more mini PCs (AMD Ryzen, Intel Core
-Ultra) and two servers run versions from before 0.0.1.
-
-**Not tested:** laptops, older PCs, Intel Macs.
-
-**ARM computers:** tested only in virtual machines so far. [Read what that means](docs/arm.md#what-was-tested).
+**Not tested:** any real ARM computer. The firmware, the power supply, HDMI, Wi-Fi or the hardware
+watchdog of a board can have problems that no test shows. [Read more](docs/arm.md#what-was-tested).
 
 - **t3os updates only with your yes.** An agent tells you about a new release and
   [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.
@@ -133,7 +101,8 @@ Ultra) and two servers run versions from before 0.0.1.
 - **The firewall trusts your own network.** People in the same office or house can open a
   server that an agent starts. [Open a port or turn it off](docs/security.md#the-firewall)
 - **No disk encryption.** Whoever takes the PC can read the logins on it.
-- **One disk.** The installer picks the largest internal SSD. It never picks a USB drive.
+- **One disk.** On a Raspberry Pi, t3os stays on the card or SSD with the image. On all other
+  computers, the installer picks the largest internal SSD. It never picks a USB drive.
   Disconnect all other disks. ERASE does not start while there is more than one. Before
   you connect an old one again, read
   [this catch](#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
@@ -142,25 +111,26 @@ Ultra) and two servers run versions from before 0.0.1.
   the PC says so on its screen.
 
 Some Wi-Fi and graphics cards have problems. Read [Known catches](#known-catches)
-before you choose a PC.
+before you choose a computer.
 
 ## Help
 
-Open an [issue](https://github.com/Sevi-py/t3os-arm/issues). Say which PC you have and
+Open an [issue](https://github.com/Sevi-py/t3os-arm/issues). Say which board or computer you have and
 what its screen shows. In `~/t3os` on your own computer, run
 `bin/t3os-doctor --share t3os` and add what it prints. It hides names and addresses.
 Report security problems [in private](SECURITY.md).
 
 An agent on the PC can also write the report: ask it to "report this to t3os". It
-shows you the text, and sends it to us [in private](docs/security.md#what-t3os-sends)
-when you say yes. We cannot answer those.
+shows you the text, and sends it when you say yes. **These reports go to the makers of the original
+t3os,** [in private](docs/security.md#what-t3os-sends), and not to this fork. So for a problem with
+ARM, open an issue here instead.
 
 ## Known catches
 
 Problems that we know about, with checks and commands. ARM computers have
 [a few more](docs/arm.md#known-catches). **You can point your agent
-here.** The commands run on the PC, for example after `ssh t3os`. We tested them in a
-virtual machine on 2026-12-20. Where no real hardware was tested, the text says so.
+here.** The commands run on the PC, for example after `ssh t3os`. This list comes from the original
+t3os, which tested it on Intel and AMD PCs. Nobody has tested all of it on ARM.
 
 ### MediaTek MT7925 (RZ717) Wi-Fi crashes the PC
 
@@ -189,19 +159,6 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   [fix](https://git.kernel.org/pub/scm/linux/kernel/git/next/linux-next.git/commit/?id=c7d0d7e84aacfff260a0a92c9b2c0b792316ab6d)
   is not in any release. An update does not help yet.
 
-### The PC restarts again and again, a few seconds after Linux starts
-
-- **You see:** this on 0.0.6 or older, also in rescue mode. We know it from a Lenovo IdeaPad
-  S145 (AMD Ryzen 5 3500U). Its hardware watchdog, which restarts a PC that hangs, is broken.
-- **Check:** connect a screen and a keyboard. After a failed start, the GRUB menu stays for 30
-  seconds. Press `e`, add a space and `module_blacklist=sp5100_tco,iTCO_wdt` to the end of the
-  line that starts with `linux`, and press Ctrl+X. If the PC now stays on, it is this problem.
-- **Do:** that was only for one start. Before the next restart, connect with SSH from your
-  computer, because the PC's own screen has no password login. Run
-  `sudo systemctl disable hw-watchdog-load.service`. Setup also restarts the PC at its end.
-- **Open:** newer releases stop by themselves after one bad start. We do not know yet why this
-  watchdog fails.
-
 ### NVIDIA graphics cards have no driver
 
 - **You see:** programs cannot use the card. After you install only the driver,
@@ -221,16 +178,6 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   `modinfo nvidia` still fails, try later. Until then,
   [use Linux 7.0](#use-linux-70-instead-of-73).
 - **Open:** nobody has tested this with a real card, or with Secure Boot on.
-
-### Some Broadcom Wi-Fi cards have no driver
-
-- **You see:** no Wi-Fi, for example on an old Intel MacBook. The PC's screen can show
-  `No working driver for ... Broadcom`.
-- **Check:** `lspci -nnk | grep -iA3 'network controller.*broadcom'` shows the card and no
-  line with `Kernel driver in use`.
-- **Do:** use Ethernet. Or run `sudo apt-get install -y broadcom-sta-dkms`, and then
-  [use Linux 7.0](#use-linux-70-instead-of-73).
-- **Open:** the driver may not build for Linux 7.3. Nobody has tested this with a real card.
 
 ### A browser does not start inside `bwrap`
 
@@ -255,8 +202,7 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 
 - **You see:** the power is back, and the PC is not.
 - **Check:** Linux cannot read this setting. Look in the firmware setup.
-- **Do:** connect a screen and a keyboard, and run
-  `sudo systemctl reboot --firmware-setup`. The PC restarts into its firmware setup. Turn
+- **Do:** a Raspberry Pi has no such setup, and starts by itself. On a computer with UEFI, connect a screen and a keyboard, and run `sudo systemctl reboot --firmware-setup`. The PC restarts into its firmware setup. Turn
   on "restore on AC power loss" or a similar name.
 
 ### The PC does not start with a disk from an older Ubuntu
@@ -361,5 +307,5 @@ sudo apt-get update && sudo apt-get install -y linux-image-generic-hwe-26.04-edg
 [MIT](LICENSE). t3os is a set of scripts. Your computer builds the installer from
 Ubuntu and a file of packages from Ubuntu, GitHub and Tailscale, which comes with each
 release. Your PC downloads Claude Code, Codex, Chrome and the other tools from
-their makers. Their terms apply to you. Ubuntu is a trademark of Canonical. t3os is
-not made or endorsed by Canonical, Anthropic, OpenAI, Google or Tailscale.
+their makers. Their terms apply to you. Ubuntu is a trademark of Canonical. This fork is
+not made or endorsed by Ping, Theo, Canonical, Anthropic, OpenAI, Google or Tailscale.

@@ -1,4 +1,4 @@
-"""The letter and the setup prompt are in the README and on t3os.dev. They must stay the same."""
+"""The setup prompt is in the README and on the page of the original project. They must stay the same."""
 import html
 import re
 import unittest
@@ -10,18 +10,7 @@ README = (ROOT / "README.md").read_text()
 PAGE = (ROOT / "site/public/index.html").read_text()
 
 
-def words(text):
-    text = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", text).replace("\\-", "-")  # Markdown
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
-
-
 class SiteTests(unittest.TestCase):
-    def test_letter_is_the_one_in_the_readme(self):
-        self.assertEqual(
-            words(re.search(r"<main>(.*?)</main>", PAGE, re.S).group(1)),
-            words(README.split("\n## ", 1)[1].split('\n# "The Slop Line"', 1)[0]),
-        )
-
     def test_prompts_are_the_one_in_the_readme(self):
         prompt = re.search(r"```text\n(.*?)\n```", README, re.S).group(1)
         shown = re.search(r'<pre id="prompt">(.*?)</pre>', PAGE, re.S).group(1)
