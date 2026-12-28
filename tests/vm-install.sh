@@ -57,12 +57,13 @@ fi
 cpu=host minutes=90 slow=1
 if [[ ${VM_ACCEL:-} == tcg ]]; then
   accel=tcg,thread=multi cpu=max minutes=330 slow=12
-  [[ $machine != virt ]] || cpu=cortex-a76
+  [[ $machine != virt ]] || cpu=cortex-a76 machine+=,dtb-randomness=off
 fi
 
 flags="console=tty0 console=$tty"
 # With a random address for the kernel, Linux also separates its page tables. On an emulated processor
-# that makes the installer so slow that netplan runs out of time. U-Boot gives Linux the random number.
+# that makes the installer so slow that netplan runs out of time. U-Boot gives Linux the random number
+# from QEMU, so QEMU gives none. The flag below reaches only the installer.
 ((slow == 1)) || flags+=" nokaslr"
 
 rm -rf "$work"
@@ -171,6 +172,9 @@ until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -
   now=$(box "sed -n 's/^  t3os: //p' /etc/issue" 2>/dev/null || true)
   [[ -z $now || $now == "$last" ]] || echo "$((SECONDS / 60)) min: $now"
   last=${now:-$last}
+  # An emulated PC can need more than systemd's 90 s to find its disks after the restart.
+  ((slow == 1)) || box 'sudo mkdir -p /etc/systemd/system.conf.d
+    printf "[Manager]\nDefaultDeviceTimeoutSec=600\n" | sudo tee /etc/systemd/system.conf.d/vm-test.conf' &>/dev/null || true
   ((SECONDS < deadline)) || fail "not ready after $minutes minutes. Last status: $last"
   sleep 15
 done
