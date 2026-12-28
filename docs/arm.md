@@ -102,6 +102,9 @@ wrong firmware does not destroy the board. That guide can always write another o
 4. Plug the stick into a USB-A port, connect Ethernet and a screen, and turn the board on. If
    the stick does not start by itself in UEFI, press Esc and choose it in **Boot Manager**. Then go on with [step 4](setup-by-hand.md#4-install). U-Boot tries
    the SSD before the stick, so with an old system on the SSD, erase the SSD first.
+5. Take the stick out when the screen goes black after the install. U-Boot can start the stick again.
+   Then the installer says that the disk is not empty, and erases nothing. Take the stick out and
+   restart.
 
 - **Power:** the USB-C port only takes power. Some USB-C chargers make the board restart again and
   again. Use Radxa's 30 W supply (65 W for the 5B+), or one that always gives 12 V.
